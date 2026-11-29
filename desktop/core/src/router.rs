@@ -77,6 +77,10 @@ struct ItemsBody {
     items: Vec<String>,
 }
 #[derive(Deserialize)]
+struct IntelBody {
+    q: String,
+}
+#[derive(Deserialize)]
 struct HelmBody {
     scope: String,
     #[serde(default)]
@@ -267,6 +271,9 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
                 let h: HelmBody = body(&b)?;
                 crate::helm::put(&h.scope, h.target.as_deref(), &h.text)
             }
+            ("GET", ["api", "pipelines"]) => Ok(crate::pipes::listing()),
+            ("PUT", ["api", "pipelines"]) => crate::pipes::put(&body::<TextBody>(&b)?.text),
+            ("POST", ["api", "intel"]) => crate::pipes::intel(&body::<IntelBody>(&b)?.q),
             ("GET", ["api", "proxies"]) => Ok(crate::proxies::state()),
             ("POST", ["api", "proxies", "start"]) => {
                 let x: ProxyBody = body(&b)?;

@@ -5,7 +5,7 @@ import { Err, NeedSession, Sev, Status, Tabs, VList, useHunt, useT, type Col } f
 const CHIPS = ["ALL", "NEW", "2xx", "3xx", "4xx", "5xx", "403", "BLOCKED"];
 
 export default function Surf() {
-  const { cur, go, setReqUrl, flash } = useHunt();
+  const { cur, go, setReqUrl, flash, intel } = useHunt();
   const [tab, setTab] = useState("hosts");
   const [q, setQ] = useState("");
   const [chip, setChip] = useState("ALL");
@@ -36,7 +36,7 @@ export default function Surf() {
     { key: "status", label: "st", w: "38px", render: (r) => <Status s={r.status} /> },
     { key: "url", label: "url", w: "minmax(180px,2fr)", render: (r) => <span className="cyan">{r.url}</span> },
     { key: "title", label: "title", w: "minmax(120px,1.4fr)" },
-    { key: "tech", label: "tech", w: "minmax(120px,1.4fr)", render: (r) => (r.tech || []).map((t: string) => <span key={t} className="tag">{t}</span>), sort: (r) => (r.tech || []).join() },
+    { key: "tech", label: "tech", w: "minmax(120px,1.4fr)", render: (r) => (r.tech || []).map((t: string) => <span key={t} className="tag link" title={`INTEL ${t}: what SecurityContext knows about it (sends only "${t}")`} onClick={(e) => { e.stopPropagation(); intel(t); }}>{t}</span>), sort: (r) => (r.tech || []).join() },
     { key: "server", label: "server", w: "90px" },
     { key: "cname", label: "cname", w: "minmax(80px,1fr)", render: (r) => <span className="mag">{r.cname}</span> },
     { key: "act", label: "", w: "158px", render: (r) => (

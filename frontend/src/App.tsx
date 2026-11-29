@@ -3,8 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { DESKTOP, ago, api, sse } from "./api";
-import { AREAS_OF, AskModal, Ctx, PaneBoundary, SCREENS, SESSION_AREAS, TAPE_AREAS, useGlobal, type Ask, type HuntCtx } from "./ui";
-import { PIPE_NAMES as PIPES } from "./pipes";
+import { AREAS_OF, AskModal, Ctx, IntelModal, PaneBoundary, SCREENS, SESSION_AREAS, TAPE_AREAS, useGlobal, type Ask, type HuntCtx } from "./ui";
+import { usePipes } from "./pipes";
 import Home from "./screens/Home";
 import Wizard from "./screens/Wizard";
 import Scope from "./screens/Scope";
@@ -138,7 +138,7 @@ export default function App() {
       const changed = new Map<string, Set<string> | null>(); // session → areas (null = all)
       let tape = false;
       for (const k of keys) {
-        if (k === "global") { tape = true; ["state", "sessions", "hitl", "helm"].forEach((q) => qc.invalidateQueries({ queryKey: [q] })); continue; }
+        if (k === "global") { tape = true; ["state", "sessions", "hitl", "helm", "pipelines"].forEach((q) => qc.invalidateQueries({ queryKey: [q] })); continue; }
         if (k === "proxies") { tape = true; qc.invalidateQueries({ queryKey: ["proxies"] }); qc.invalidateQueries({ queryKey: ["state"] }); continue; }
         const [t, area] = k.split("/");
         if (!area) changed.set(t, null);
@@ -162,6 +162,9 @@ export default function App() {
   const helmQ = useHelm(cur);
   const helmOn = !!helmQ.data && (!helmQ.data.global?.empty || (!!helmQ.data.session && !helmQ.data.session.empty));
   const helmN = activeApprovals(helmQ.data);
+  const pipesQ = usePipes();
+  const pipeList = useMemo(() => pipesQ.data?.pipelines || [], [pipesQ.data]);
+  const PIPES = useMemo(() => pipeList.map((p) => p.name), [pipeList]);
   const toggleStop = async () => {
     if (stopOn) {
       const ok = await ask({ title: "Release STOP?", body: <p>Agents, pipelines and req will be able to send traffic to targets again.</p>, ok: "Release STOP", danger: true });
@@ -182,11 +185,14 @@ export default function App() {
       c.push([n.toUpperCase(), "switch to this session"]);
       for (const s of SCREENS.filter((x) => x.needsSession)) c.push([`${n.toUpperCase()} ${s.code}`, `${s.title} for ${n}`]);
     }
-    for (const p of PIPES) c.push([`RUN ${p.toUpperCase()}`, "start this free pipeline"]);
-    c.push(["RUN RECON-ACTIVE --PERMUTE", "with subdomain permutations"], ["STOP", stopOn ? "release the kill switch" : "kill switch: halt all active work"],
+    for (const p of pipeList.filter((x) => x.exists)) {
+      c.push([`RUN ${p.name.toUpperCase()}`, `${p.label}: start this free pipeline (${p.tier})`]);
+      for (const f of p.flags) c.push([`RUN ${p.name.toUpperCase()} ${f.toUpperCase()}`, `${p.label} with ${f}`]);
+    }
+    c.push(["INTEL ", "look up a CVE, product, package or technology version in SecurityContext (free)"], ["STOP", stopOn ? "release the kill switch" : "kill switch: halt all active work"],
       ["LAYOUT 1", "one pane"], ["LAYOUT 2", "two panes"], ["LAYOUT 4", "four panes"], ["CLOSE", "end this sitting and write the journal entry"], ["HELP", "list the commands"]);
     return c;
-  }, [names, stopOn]);
+  }, [names, stopOn, pipeList]);
   const matches = useMemo(() => {
     const q = cmd.trim().toUpperCase();
     if (!q) return [];
@@ -200,9 +206,14 @@ export default function App() {
     const up = toks.map((t) => t.toUpperCase());
     try {
       if (up[0] === "HELP" || up[0] === "?") {
-        flash("<session> <screen>, <screen>, RUN <pipeline>, STOP, LAYOUT 1|2|4, 1 to 4 to focus a pane, CLOSE"); return;
+        flash("<session> <screen>, <screen>, RUN <pipeline>, INTEL <cve|product|package|tech version>, STOP, LAYOUT 1|2|4, 1 to 4 to focus a pane, CLOSE"); return;
       }
       if (up[0] === "STOP") { await toggleStop(); return; }
+      if (up[0] === "INTEL") {
+        const what = raw.trim().replace(/<GO>/gi, "").split(/\s+/).slice(1).join(" ");
+        if (!what) throw new Error("INTEL <what>: a CVE id, vendor:product@version, npm/name@version, owner/repo, or a technology and version (nginx 1.18.0)");
+        setIntelQ(what); return;
+      }
       if (up[0] === "LAYOUT" && ["1", "2", "4"].includes(up[1])) { setUi((u) => ({ ...u, layout: ("l" + up[1]) as Layout, focus: 0 })); return; }
       if (/^[1-4]$/.test(up[0]) && toks.length === 1) { setUi((u) => ({ ...u, focus: +up[0] - 1, layout: +up[0] > 2 ? "l4" : u.layout === "l1" && +up[0] > 1 ? "l2" : u.layout })); return; }
       if (up[0] === "CLOSE") {
@@ -212,7 +223,7 @@ export default function App() {
       if (up[0] === "RUN") {
         if (!cur) throw new Error("Pick a session first.");
         const name = toks[1]?.toLowerCase();
-        if (!PIPES.includes(name)) throw new Error(`RUN needs one of: ${PIPES.join(", ")}`);
+        if (!PIPES.includes(name)) throw new Error(PIPES.length ? `RUN needs one of: ${PIPES.join(", ")} (the list is pipelines.conf, RECN → Edit pipelines)` : "pipelines.conf lists no pipeline: add one in RECN → Edit pipelines.");
         const j = await api(`/api/sessions/${cur}/run`, { body: { name, flags: toks.slice(2).filter((t) => t.startsWith("--")).map((t) => t.toLowerCase()), tunables: {} } });
         flash(`Started ${j.label}.`); go("RECN"); return;
       }
@@ -240,7 +251,8 @@ export default function App() {
     return () => window.removeEventListener("keydown", k);
   }, [go]);
 
-  const ctx: HuntCtx = { cur, setCur, go, flash, ask, reqUrl, setReqUrl, agentPreset, setAgentPreset };
+  const [intelQ, setIntelQ] = useState<string | null>(null);
+  const ctx: HuntCtx = { cur, setCur, go, flash, ask, reqUrl, setReqUrl, agentPreset, setAgentPreset, intel: setIntelQ };
   const n = ui.layout === "l1" ? 1 : ui.layout === "l2" ? 2 : 4;
   const running = g.data?.running || [];
   const focusCode = ui.panes[ui.focus];
@@ -327,7 +339,7 @@ export default function App() {
             </div>
           )}
           <span className="prompt">{(cur || "hunt").toUpperCase()}</span>
-          <input ref={cmdRef} value={cmd} spellCheck={false} aria-label="Command"
+          <input ref={cmdRef} value={cmd} spellCheck={false} aria-label="Command" style={/^intel\s/i.test(cmd) ? { textTransform: "none" } : undefined}
             placeholder="Type a command, like SURF or RUN map. Press / to jump here."
             onChange={(e) => { setCmd(e.target.value); setMenuOpen(true); }}
             onFocus={() => setMenuOpen(true)} onBlur={() => setTimeout(() => setMenuOpen(false), 120)}
@@ -342,6 +354,7 @@ export default function App() {
         </form>
       </div>
       {asking && <AskModal a={asking.a} done={(v) => { asking.res(v); setAsking(null); }} />}
+      {intelQ && <IntelModal key={intelQ} q={intelQ} onClose={() => setIntelQ(null)} onAsk={setIntelQ} />}
     </Ctx.Provider>
   );
 }

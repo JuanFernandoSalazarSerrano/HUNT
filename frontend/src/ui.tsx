@@ -35,6 +35,7 @@ export type HuntCtx = {
   setReqUrl: (u: string) => void;
   agentPreset: any;
   setAgentPreset: (p: any) => void;
+  intel: (q: string) => void;
 };
 export const Ctx = createContext<HuntCtx>(null as any);
 export const useHunt = () => useContext(Ctx);
@@ -101,7 +102,7 @@ export class PaneBoundary extends Component<{ code: string; children: ReactNode 
   }
 }
 
-export function Modal({ title, children, footer, onClose }: { title: string; children: ReactNode; footer?: ReactNode; onClose: () => void }) {
+export function Modal({ title, children, footer, onClose, wide }: { title: string; children: ReactNode; footer?: ReactNode; onClose: () => void; wide?: boolean }) {
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
@@ -113,7 +114,7 @@ export function Modal({ title, children, footer, onClose }: { title: string; chi
   }, []);
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal">
+      <div className={"modal" + (wide ? " wide" : "")}>
         <div className="mh"><span>{title}</span><span className="sp" /><button onClick={onClose} aria-label="Close">✕</button></div>
         <div className="mb">{children}</div>
         {footer && <div className="mf">{footer}</div>}
@@ -142,6 +143,36 @@ export function AskModal({ a, done }: { a: Ask; done: (v: Record<string, string>
           </label>
         ))}
       </div>
+    </Modal>
+  );
+}
+
+/** INTEL <what>: one SecurityContext lookup (30-automation/pipelines/vulnintel.py), shown as its Markdown text.
+ *  Opened from the command line and from SURF's tech chips. Only the query leaves this machine, never a host. */
+export function IntelModal({ q, onClose, onAsk }: { q: string; onClose: () => void; onAsk: (q: string) => void }) {
+  const r = useQuery<{ query: string; rc: number | null; text: string; err: string }>({
+    queryKey: ["intel", q], queryFn: () => api("/api/intel", { body: { q } }), staleTime: 10 * 60_000, retry: false });
+  const [next, setNext] = useState("");
+  const lines = (r.data?.text || "").split("\n");
+  const cmds = lines.map((l) => /^<!-- (secctx .*) -->$/.exec(l)?.[1]).filter(Boolean) as string[];
+  const ent: Record<string, string> = { "&gt;": ">", "&lt;": "<", "&amp;": "&", "&quot;": '"', "&#39;": "'" };
+  const body = lines.filter((l) => !/^<!--.*-->$/.test(l)).join("\n").replace(/\n{3,}/g, "\n\n").replace(/&(gt|lt|amp|quot|#39);/g, (m) => ent[m]).trim();
+  return (
+    <Modal wide title={`INTEL ${q}`} onClose={onClose}
+      footer={<>
+        <input className="in" style={{ flex: 1 }} value={next} placeholder="Look up something else: CVE, vendor:product@version, npm/name@version, a technology and version"
+          onChange={(e) => setNext(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && next.trim()) onAsk(next.trim()); }} />
+        <button className="btn" disabled={!next.trim()} onClick={() => onAsk(next.trim())}>Look up</button>
+        <button className="btn ghost" onClick={onClose}>Close</button>
+      </>}>
+      {r.isLoading && <div className="muted">Asking SecurityContext. Only "{q}" is sent, never a host or the program's name.</div>}
+      {r.error && <div className="note red">{String((r.error as any).message || r.error)}</div>}
+      {r.data && <>
+        {cmds.map((c) => <div key={c} className="soft">$ {c}</div>)}
+        {r.data.rc !== 0 && r.data.err && <div className="note red" style={{ whiteSpace: "pre-wrap" }}>{r.data.err}</div>}
+        <pre className="intel">{body || "No answer."}</pre>
+        <div className="soft">Intel is a lead, never a finding: confirm the version and the vulnerable feature on the service yourself.</div>
+      </>}
     </Modal>
   );
 }

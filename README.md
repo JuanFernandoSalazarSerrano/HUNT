@@ -55,8 +55,8 @@ If the window can't be built, `hunt` says why and starts the browser version.
 |---|---|---|
 | F1 | HOME | sessions table, abc briefing, next moves as buttons |
 | F2 | SCOP | edit in/out scope + program.md (history in `scope/.history/`), scope tester |
-| F3 | RECN | run the free pipelines (live log, kill), SUMMARY.md |
-| F4 | SURF | live hosts (NEW / 403 / BLOCKED filters, → REQ, +HUNT), nuclei hits |
+| F3 | RECN | run the free pipelines (live log, kill), edit their list (`pipelines.conf`), SUMMARY.md |
+| F4 | SURF | live hosts (NEW / 403 / BLOCKED filters, → REQ, +HUNT, click a tech → its known CVEs), nuclei hits |
 | F5 | URLS | JS endpoints, params, URLs, subdomains, CNAMEs, secret **leads** |
 | F6 | HUNT | `notes/attack-surface.md` as an editable, reorderable table |
 | F7 | HITL | approvals queue: **A**pprove (conditions, expiry) / **R**eject (reason) |
@@ -69,7 +69,7 @@ If the window can't be built, `hunt` says why and starts the browser version.
 | | LOGS · JRNL · NEW | agent-actions / blocks / pipeline logs · journal & sitting · wizard |
 
 Command line (`/` to focus): `ACME SURF` · `HITL` · `RUN map` · `RUN recon-active --permute` · `STOP` ·
-`LAYOUT 1|2|4` · `1`–`4` (focus pane) · `CLOSE` · `HELP`. Each pane can show any screen (click its code).
+`INTEL nginx 1.18.0` (known vulnerabilities, free, from SecurityContext) · `LAYOUT 1|2|4` · `1`–`4` (focus pane) · `CLOSE` · `HELP`. Each pane can show any screen (click its code).
 
 ## Guardrails
 - Window: no listening port at all, so nothing on the network or in a browser can reach it. The screens talk to the
@@ -85,7 +85,9 @@ Command line (`/` to focus): `ACME SURF` · `HITL` · `RUN map` · `RUN recon-ac
   Forbidden actions, anything while STOP exists, or what program.md bans. `req --approval HELM` checks every hop.
 - Browser version (`--old`): binds to 127.0.0.1 only. Every API call needs the per-launch token (`.run/token`, chmod 600,
   injected in the page), and Host + Origin are checked, so target sites open in the same browser can't drive it.
-- Runs only whitelisted jobs: the 10 pipelines, monitor included (fixed flags, validated tunables) and fixed agent prompts. One job per
+- Runs only whitelisted jobs: the pipelines listed in `30-automation/pipelines/pipelines.conf` whose script exists, with only
+  the flags their line allows (validated tunables), and fixed agent prompts. You edit that list (RECN → Edit pipelines
+  or any editor); a line HUNT can't read is shown and never run. One job per
   target. STOP touches `00-hitl/STOP` and kills the whole process tree of running jobs.
 - `.secrets/` is never served. The validator prompt is only `run validator on <candidate path>` plus the fixed HELM
   sentence every agent prompt ends with (`HELM first: read 00-hitl/HELM.md and 50-targets/<t>/HELM.md`).
@@ -134,8 +136,8 @@ in, and writes its token to its own `.run/`), so test it only from a full copy o
 `backend/app/` FastAPI (the `--old` version): `sessions.py` · `programfile.py` · `data.py` · `hitl.py` · `jobs.py` ·
 `agents.py` · `helmio.py` · `main.py` (PRXY there only answers "needs the window").
 `frontend/src/` React 18 + Vite + TanStack Query/Table/Virtual: `App.tsx` (tape, clock, F-keys, panes, command line,
-change feed), `ui.tsx` (shared parts + `AREAS_OF`), `pipes.ts` (the pipeline list: RECN, HOME and `RUN` share it; it
-must match `PIPELINES` in `core/src/jobs.rs`), `screens/*.tsx`, `api.ts` (window IPC, or fetch + token in the browser).
+change feed), `ui.tsx` (shared parts + `AREAS_OF`), `pipes.ts` (the pipeline list from `GET /api/pipelines`, which reads
+`pipelines.conf`: `core/src/pipes.rs`, and `backend/app/pipesio.py` for `--old`; RECN, HOME and `RUN` share it), `screens/*.tsx`, `api.ts` (window IPC, or fetch + token in the browser).
 Both versions reuse `abc.py --json`, `req.parse_program`, `scope-check` and the pipelines.
 JSON Lines files (`httpx_*.jsonl`, `nuclei_*.jsonl`, `blocks.jsonl`…) are split on `\n` only, never with
 `splitlines`: a raw U+0085 or U+2028 inside a JSON string (a Windows-1252 "…" read as Latin-1 becomes U+0085) would

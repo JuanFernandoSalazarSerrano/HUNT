@@ -16,19 +16,6 @@ use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use tokio::sync::watch;
 
-pub const PIPELINES: &[(&str, &[&str])] = &[
-    ("recon-passive", &[]),
-    ("recon-active", &["--permute"]),
-    ("dns-history", &[]),
-    ("map", &[]),
-    ("js-diff", &[]),
-    ("waf-map", &[]),
-    ("origin-finder", &[]),
-    ("scan-safe", &[]),
-    ("bypass-403", &["--helm", "--methods"]),
-    ("monitor", &["--map", "--scan", "--permute", "--dns", "--js"]),
-];
-
 pub const TUNABLES: &[(&str, &str)] = &[
     ("PROBE_PORTS", r"^[0-9,\-]{1,200}$"),
     ("KATANA_DEPTH", r"^[1-5]$"),
@@ -416,10 +403,9 @@ pub fn start(target: &str, kind: &str, label: &str, argv: Vec<String>, env: Vec<
 }
 
 pub fn start_pipeline(target: &str, name: &str, flags: &[String], tunables: &Map<String, Value>) -> R<Arc<Job>> {
-    let Some((_, allowed)) = PIPELINES.iter().find(|(n, _)| *n == name) else {
-        return err(400, format!("unknown pipeline {name}"));
-    };
-    let bad: Vec<&String> = flags.iter().filter(|f| !allowed.contains(&f.as_str())).collect();
+    // listed in 30-automation/pipelines/pipelines.conf (the human's file, read now), valid, and its script exists
+    let allowed = crate::pipes::runnable(name)?.flags;
+    let bad: Vec<&String> = flags.iter().filter(|f| !allowed.contains(f)).collect();
     if !bad.is_empty() {
         let list = bad.iter().map(|b| util::py_repr(b)).collect::<Vec<_>>().join(", ");
         return err(400, format!("flags not allowed for {name}: [{list}]"));
@@ -436,7 +422,7 @@ pub fn start_pipeline(target: &str, name: &str, flags: &[String], tunables: &Map
         }
         env.push((k.clone(), v));
     }
-    let mut argv = vec!["bash".to_string(), p().root.join(format!("30-automation/pipelines/{name}.sh")).to_string_lossy().into_owned(), target.into()];
+    let mut argv = vec!["bash".to_string(), crate::pipes::script(name).to_string_lossy().into_owned(), target.into()];
     argv.extend(flags.iter().cloned());
     let label = std::iter::once(name.to_string()).chain(flags.iter().cloned()).collect::<Vec<_>>().join(" ");
     start(target, "pipeline", &label, argv, env, Map::new())

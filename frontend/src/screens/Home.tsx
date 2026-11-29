@@ -2,12 +2,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ago, api } from "../api";
 import { Err, useHunt } from "../ui";
 import { activeApprovals, useHelm } from "./Helm";
-import { PIPE_LABEL } from "../pipes";
+import { pipeLabels, usePipes } from "../pipes";
 
 const PIPE_RE = /FREE: (?:30-automation\/pipelines\/)?([a-z-]+)\.sh (\S+)(?: && (?:30-automation\/pipelines\/)?([a-z-]+)\.sh \S+)?(?: (--map))?/;
 
 /** abc.py writes suggestions for a terminal; turn them into plain sentences + one action each. */
 function Move({ s, me, run, go }: { s: string; me: any; run: (p: string, f?: string[]) => void; go: (c: string) => void }) {
+  const PIPE_LABEL = pipeLabels(usePipes().data);
   const m = s.match(PIPE_RE);
   const agent = s.match(/^"run (\w+) on ([^"]+)"/);
   if (m) {
@@ -62,6 +63,7 @@ export default function Home() {
   };
   const d = (n: number) => (n ? <span className="delta">+{n}</span> : null);
   const helm = useHelm(cur);
+  const PIPE_LABEL = pipeLabels(usePipes().data);
   const helmN = activeApprovals(helm.data);
 
   return (

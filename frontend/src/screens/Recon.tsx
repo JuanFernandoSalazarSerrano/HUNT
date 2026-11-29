@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ago, api } from "../api";
 import { JobLog, NeedSession, useGlobal, useHunt, useT } from "../ui";
-import { PIPES } from "../pipes";
+import { usePipes, type Pipe } from "../pipes";
 
 export default function Recon() {
   const { cur, flash, ask } = useHunt();
@@ -13,12 +13,24 @@ export default function Recon() {
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [tun, setTun] = useState({ PROBE_PORTS: "", KATANA_DEPTH: "", STEP_TIMEOUT: "" });
   const [view, setView] = useState<string | null>(null);
+  const pq = usePipes();
+  const [edit, setEdit] = useState<{ text: string; base: string } | null>(null);
   if (!cur) return <NeedSession />;
+  const PIPES = pq.data?.pipelines || [];
+  const perr = pq.data?.errors || [];
+  const saveConf = async () => {
+    if (!edit) return;
+    try {
+      const r = await api<any>("/api/pipelines", { method: "PUT", body: { text: edit.text } });
+      qc.setQueryData(["pipelines"], r); setEdit(null);
+      flash(r.errors.length ? `pipelines.conf saved. ${r.errors.length} line${r.errors.length > 1 ? "s" : ""} can't be read: see below the table.` : "pipelines.conf saved. The old version is in 30-automation/pipelines/.history/.", r.errors.length > 0);
+    } catch (e: any) { flash(e.message, true); }
+  };
   const running = (g.data?.running || []).find((j: any) => j.target === cur);
   const shown = view || running?.id || jobs.data?.[0]?.id;
   const shownJob = (jobs.data || []).find((j: any) => j.id === shown);
 
-  const run = async (p: (typeof PIPES)[number]) => {
+  const run = async (p: Pipe) => {
     const fl = p.flags.filter((f) => flags[p.name + f]);
     if (fl.includes("--permute")) {
       const ok = await ask({ title: "Run with permutations?", body: <p>gotator can generate up to 200k names, which means much more DNS traffic (through public resolvers, not the target). Continue?</p>, ok: "Run with permutations" });
@@ -35,18 +47,38 @@ export default function Recon() {
   return (
     <div className="col">
       {g.data?.stop && <div className="note red">STOP is on, so no pipeline can start. Release it in the status bar.</div>}
+      <div className="row">
+        <span className="soft clip" title="The pipelines HUNT may start. Yours to change: add, hide, reword. No rebuild.">From <code>{pq.data?.file || "30-automation/pipelines/pipelines.conf"}</code>, the list you control.</span>
+        <span className="sp" />
+        {!edit && <button className="btn sm" disabled={!pq.data} onClick={() => setEdit({ text: pq.data!.text, base: pq.data!.text })}>Edit pipelines</button>}
+      </div>
+      {edit && (
+        <div className="col">
+          <textarea className="in" style={{ minHeight: 240, fontSize: 12 }} value={edit.text} spellCheck={false} aria-label="pipelines.conf"
+            onChange={(e) => setEdit({ ...edit, text: e.target.value })} />
+          <div className="row">
+            <button className="btn pri" disabled={edit.text === edit.base} onClick={saveConf}>Save pipelines.conf</button>
+            <button className="btn ghost" onClick={() => setEdit(null)}>{edit.text === edit.base ? "Close" : "Discard changes"}</button>
+            {pq.data && pq.data.text !== edit.base && <span className="red">Changed on disk since you opened it</span>}
+            <span className="soft">One line per pipeline: <code>name | tier | label | options | what</code>. A <code>#</code> in front hides it. The script must be <code>30-automation/pipelines/&lt;name&gt;.sh</code>.</span>
+          </div>
+        </div>
+      )}
       <table className="t">
         <thead><tr><th>pipeline</th><th>tier</th><th>does</th><th>options</th><th></th></tr></thead>
         <tbody>
           {PIPES.map((p) => (
             <tr key={p.name}>
-              <td className="amber">{p.name}</td><td>{p.tier}</td><td className="muted">{p.what}</td>
+              <td className="amber" style={{ whiteSpace: "nowrap" }} title={p.label}>{p.name}</td><td>{p.tier}</td><td className="muted">{p.what}</td>
               <td>{p.flags.map((f) => <label key={f} className="chk" style={{ display: "inline-flex", marginRight: 8 }}><input type="checkbox" checked={!!flags[p.name + f]} onChange={(e) => setFlags({ ...flags, [p.name + f]: e.target.checked })} />{f}</label>)}</td>
-              <td><button className="btn go sm" disabled={!!running || g.data?.stop} onClick={() => run(p)}>Run</button></td>
+              <td>{p.exists ? <button className="btn go sm" disabled={!!running || g.data?.stop} onClick={() => run(p)}>Run</button>
+                            : <span className="red" style={{ whiteSpace: "nowrap" }} title={`30-automation/pipelines/${p.name}.sh doesn't exist`}>no script</span>}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      {pq.data && !PIPES.length && !perr.length && <div className="note">pipelines.conf lists no pipeline. Click Edit pipelines and add a line.</div>}
+      {perr.map((e) => <div key={e.line} className="note red">{e.line ? `pipelines.conf line ${e.line}: ` : ""}{e.why}{e.text && <> · <code>{e.text}</code></>}. HUNT ignores this line until it's fixed.</div>)}
       <div className="row">
         <span className="muted">tunables:</span>
         {Object.keys(tun).map((k) => <label key={k} className="row muted">{k}<input className="in" style={{ width: 120 }} value={(tun as any)[k]} placeholder={k === "PROBE_PORTS" ? "80,443,8080,8443" : k === "KATANA_DEPTH" ? "2" : "1800"} onChange={(e) => setTun({ ...tun, [k]: e.target.value })} /></label>)}

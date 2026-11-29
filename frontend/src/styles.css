@@ -275,3 +275,7 @@ table.t tr.sel td { background: var(--sel); }
   .status .stat.hide-sm { display: none; }
   .cmd .menu { min-width: 0; right: 0; }
 }
+.modal.wide { width: min(1180px, 96vw); }
+.modal pre.intel { white-space: pre-wrap; font-size: 12px; line-height: 1.45; margin: 8px 0; }
+.tag.link { cursor: pointer; }
+.tag.link:hover { border-color: var(--amber); color: var(--amber); }

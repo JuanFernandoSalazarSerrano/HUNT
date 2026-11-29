@@ -1,4 +1,4 @@
-//! HUNT v2 checks (HELM + PRXY). Not a normal test: it starts processes and writes files, so it only runs when
+//! HUNT v2 checks (HELM + PRXY + pipelines.conf). Not a normal test: it starts processes and writes files, so it only runs when
 //! asked, against a scratch copy of the workspace:
 //!   HUNT_ROOT=<scratch>/Tools HUNTS_DIR=<scratch>/Hunts PATH=<scratch>/fakebin:$PATH \
 //!     cargo test --test v2 -- --ignored --nocapture --test-threads 1
@@ -263,4 +263,68 @@ async fn prxy() {
     let tape = ok("GET", "/api/tape", Value::Null).await.to_string();
     assert!(tape.contains("ja4 stopped") && tape.contains("\"t\":\"PRXY\""), "the ticker shows the newest PRXY events");
     println!("PRXY ok");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn pipelines() {
+    let r = root();
+    println!("PIPELINES");
+    let dir = r.join("30-automation/pipelines");
+    let conf = dir.join("pipelines.conf");
+    let orig = std::fs::read_to_string(&conf).expect("the scratch copy needs pipelines.conf");
+    let g = ok("GET", "/api/pipelines", Value::Null).await;
+    assert_eq!(g["errors"], json!([]), "the shipped pipelines.conf reads cleanly");
+    assert!(g["pipelines"].as_array().unwrap().iter().all(|p| p["exists"] == true), "every shipped line has its script");
+    let n0 = g["pipelines"].as_array().unwrap().len();
+
+    // the human adds one, hides one, mistypes one and lists one with no script yet: no rebuild, no restart
+    std::fs::write(dir.join("hello.sh"), "#!/usr/bin/env bash\necho \"hello $1 $*\"\n").unwrap();
+    let text = orig.replace("\nmap ", "\n# map ")
+        + "hello | T0 | hello test | --loud | prints hello, sends nothing\nghost | T1 | ghost | - | listed before its script\nBad | T9 | x\n";
+    let a = ok("PUT", "/api/pipelines", json!({"text": text})).await;
+    let names: Vec<&str> = a["pipelines"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert!(!names.contains(&"map") && names.contains(&"hello") && names.contains(&"ghost"), "{names:?}");
+    assert_eq!(names.len(), n0 + 1, "map hidden, hello + ghost added");
+    assert_eq!(a["errors"].as_array().unwrap().len(), 1, "the bad line is reported: {}", a["errors"]);
+    assert!(a["errors"][0]["why"].as_str().unwrap().contains("5 fields"));
+    let hist: Vec<_> = std::fs::read_dir(dir.join(".history")).unwrap().flatten().collect();
+    assert!(!hist.is_empty(), "the old version is kept in .history/");
+
+    refused("POST", "/api/sessions/acme/run", json!({"name": "map", "flags": [], "tunables": {}}), 400, "isn't listed").await;
+    refused("POST", "/api/sessions/acme/run", json!({"name": "ghost", "flags": [], "tunables": {}}), 400, "doesn't exist").await;
+    refused("POST", "/api/sessions/acme/run", json!({"name": "hello", "flags": ["--nope"], "tunables": {}}), 400, "flags not allowed").await;
+    refused("POST", "/api/sessions/acme/run", json!({"name": "../x", "flags": [], "tunables": {}}), 400, "isn't listed").await;
+    let j = ok("POST", "/api/sessions/acme/run", json!({"name": "hello", "flags": ["--loud"], "tunables": {}})).await;
+    assert_eq!(j["label"], "hello --loud");
+    let id = j["id"].as_str().unwrap().to_string();
+    let t0 = std::time::Instant::now();
+    let done = loop {
+        let l = ok("GET", "/api/jobs?target=acme", Value::Null).await;
+        let x = l.as_array().unwrap().iter().find(|x| x["id"] == id.as_str()).cloned().unwrap();
+        if x["running"] == false {
+            break x;
+        }
+        assert!(t0.elapsed().as_secs() < 20, "hello.sh never ended");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert_eq!(done["rc"], 0, "{done}");
+
+    // a broken file never runs anything, and a missing one says so
+    ok("PUT", "/api/pipelines", json!({"text": orig})).await;
+    std::fs::rename(&conf, dir.join("pipelines.conf.away")).unwrap();
+    let m = ok("GET", "/api/pipelines", Value::Null).await;
+    assert!(m["errors"][0]["why"].as_str().unwrap().contains("missing"));
+    refused("POST", "/api/sessions/acme/run", json!({"name": "recon-passive", "flags": [], "tunables": {}}), 400, "isn't listed").await;
+    std::fs::rename(dir.join("pipelines.conf.away"), &conf).unwrap();
+    assert_eq!(std::fs::read_to_string(&conf).unwrap(), orig);
+    let _ = std::fs::remove_file(dir.join("hello.sh"));
+    let _ = std::fs::remove_dir_all(dir.join(".history"));
+    for f in std::fs::read_dir(r.join("50-targets/acme/logs")).unwrap().flatten() {
+        let n = f.file_name().to_string_lossy().into_owned();
+        if n.contains("_hello") {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+    println!("PIPELINES ok");
 }

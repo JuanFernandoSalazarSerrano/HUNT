@@ -12,6 +12,7 @@ pub mod helm;
 pub mod hitl;
 pub mod jobs;
 pub mod paths;
+pub mod pipes;
 pub mod programfile;
 pub mod proxies;
 pub mod router;

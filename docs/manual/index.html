@@ -193,7 +193,7 @@ ol.steps > li > b:first-child { font-family: var(--mono); font-size: 15.5px; }
       <li><a href="#s-find">FIND</a></li><li><a href="#s-agnt">AGNT</a></li><li><a href="#s-req">REQ</a></li><li><a href="#s-helm">HELM</a></li>
       <li><a href="#s-prxy">PRXY</a></li><li><a href="#s-logs">LOGS</a></li><li><a href="#s-jrnl">JRNL</a></li><li><a href="#s-paint">PAINT</a></li></ol></li>
     <li><a href="#pipes">Pipelines</a>
-      <ol><li><a href="#p-recon">Recon</a></li><li><a href="#p-history">History</a></li><li><a href="#p-waf">WAF</a></li><li><a href="#p-monitor">Schedule</a></li></ol></li>
+      <ol><li><a href="#p-list">Your list</a></li><li><a href="#p-recon">Recon</a></li><li><a href="#p-intel">Vuln intel</a></li><li><a href="#p-history">History</a></li><li><a href="#p-waf">WAF</a></li><li><a href="#p-monitor">Schedule</a></li></ol></li>
     <li><a href="#agents">Claude agents</a></li>
     <li><a href="#findings">Findings</a></li>
     <li><a href="#proxies">Proxies and OOB</a></li>
@@ -374,7 +374,8 @@ If the window can't be built, <code>hunt</code> says why and starts the older br
 <tr><td><code>SURF</code></td><td class="wrap1">Opens that screen (any code: HOME, SCOP, RECN, SURF, URLS, HUNT, HITL, FIND, AGNT, REQ, PAINT, HELM, PRXY, LOGS, JRNL, NEW) in the focused pane.</td></tr>
 <tr><td><code>acme</code></td><td class="wrap1">Switches to the session called acme and shows HOME. Switching starts (or continues) a sitting.</td></tr>
 <tr><td><code>acme HITL</code></td><td class="wrap1">Switches to acme and opens HITL.</td></tr>
-<tr><td><code>RUN map</code></td><td class="wrap1">Starts a pipeline for the current session and shows RECN. Flags follow the name: <code>RUN recon-active --permute</code>, <code>RUN bypass-403 --helm</code>, <code>RUN monitor --dns --js</code>. Only the flags each pipeline accepts are allowed. Unlike the RECN screen, the command line doesn't ask before <code>--permute</code>.</td></tr>
+<tr><td><code>RUN map</code></td><td class="wrap1">Starts a pipeline for the current session and shows RECN. Flags follow the name: <code>RUN recon-active --permute</code>, <code>RUN bypass-403 --helm</code>, <code>RUN monitor --dns --js</code>. The names and flags come from <a href="#p-list"><code>pipelines.conf</code></a>, so a pipeline you add there is offered here at once. Unlike the RECN screen, the command line doesn't ask before <code>--permute</code>.</td></tr>
+<tr><td><code>INTEL nginx 1.18.0</code></td><td class="wrap1">Asks SecurityContext what's known about something and shows it in a window: <code>INTEL CVE-2021-41773</code>, <code>INTEL f5:nginx@1.18.0</code> (a product), <code>INTEL npm/jquery@3.4.1</code> (a package), <code>INTEL owner/repo</code>, or a technology and version as httpx prints it. A version gets a table of its advisories, most urgent first: known exploited (KEV), nuclei template, public exploit, remote without login. Only what you typed leaves the machine, never a host or the program's name. Free, no AI. See <a href="#p-intel">vuln intel</a>.</td></tr>
 <tr><td><code>STOP</code></td><td class="wrap1">Turns the kill switch on. Typed again, it offers to release it.</td></tr>
 <tr><td><code>LAYOUT 1</code>, <code>2</code>, <code>4</code></td><td class="wrap1">Changes the number of panes.</td></tr>
 <tr><td><code>1</code> to <code>4</code></td><td class="wrap1">Focuses that pane, switching to a layout that shows it if needed.</td></tr>
@@ -719,9 +720,10 @@ After creating, HUNT reads the files back through the same code the guardrails u
 </ul>
 
 <h3 id="s-recn" class="screen-head"><kbd class="f">F3</kbd> <span class="scr">RECN</span> Recon pipelines</h3>
-<figure class="shot"><img src="img/recn.png" alt="RECN screen: the pipeline table, a finished job's output and SUMMARY.md" width="1600" height="950" loading="lazy"></figure>
+<figure class="shot"><img src="img/recn.png" alt="RECN screen: the pipeline table read from pipelines.conf, with Edit pipelines, and a finished vuln-intel job" width="1600" height="950" loading="lazy"></figure>
 <ul>
 <li><b>The pipeline table.</b> Each row has its tier, what it does, its option checkboxes and <b>Run</b>. Run is disabled while another job runs for this program (one job per program at a time) or while STOP is on. Ticking <code>--permute</code> asks first, because it multiplies DNS traffic.</li>
+<li><b>The table is your file.</b> It's <code>30-automation/pipelines/pipelines.conf</code>, read every time. <b>Edit pipelines</b> opens it right here: add a line, put <code>#</code> in front of one to hide it, reword what it does, and <b>Save pipelines.conf</b> (the old version goes to <code>.history/</code>). No rebuild, no restart; a change made in another editor shows up within two seconds. A line HUNT can't read appears under the table in red with the reason, and a listed pipeline whose script doesn't exist yet says <i>no script</i> instead of Run. See <a href="#p-list">Your list of pipelines</a>.</li>
 <li><b>Tunables</b> apply to the next run: <code>PROBE_PORTS</code> (ports httpx probes, default 80,443,8080,8443), <code>KATANA_DEPTH</code> (crawl depth, default 2), <code>STEP_TIMEOUT</code> (seconds before one step is cut off, default 1800).</li>
 <li><b>Job output</b> streams the running job live; <b>Kill job</b> stops it. Under it, tabs for the last ten jobs (▶ running, ✓ finished, ✗ with its exit code). Older runs are in LOGS.</li>
 <li><b>SUMMARY.md</b> at the bottom: the latest result of every pipeline, the file agents read instead of raw recon.</li>
@@ -732,6 +734,7 @@ After creating, HUNT reads the files back through the same code the guardrails u
 <ul>
 <li><b>Live hosts</b>, from the latest httpx run: NEW (first seen this run) or BLK (an anti-bot block on that host), status, URL, title, technologies, server, CNAME.</li>
 <li>Filter chips: ALL, NEW, 2xx, 3xx, 4xx, 5xx, 403, BLOCKED; and a text filter over URL, title, tech and CNAME. Click a column header to sort.</li>
+<li><b>Click a technology</b> (<code>jQuery:3.4.1</code>, <code>PHP:7.4.3</code>) to see its known vulnerabilities: the same window as <code>INTEL</code>. Only that name and version are sent, to SecurityContext.</li>
 <li>Actions per row: <b>↗</b> opens it in your normal browser, <b>REQ</b> loads it into the REQ screen, <b>+ hunt</b> adds it to the hunt list with a short reason (new asset, status, title, tech).</li>
 <li><b>nuclei</b> tab: the safe scan's hits (severity, template, name, where it matched). Scanner hits are leads, not findings: the scanner agent rechecks them by hand first.</li>
 </ul>
@@ -822,7 +825,7 @@ After creating, HUNT reads the files back through the same code the guardrails u
 
 <section id="pipes">
 <h2><span class="num">7</span>Pipelines</h2>
-<p>The pipelines are shell scripts in <code>30-automation/pipelines/</code>. They cost no tokens, so they're always the first choice. Start them from RECN, from HOME's suggestions, with <code>RUN &lt;name&gt;</code>, or in a shell: <code>30-automation/pipelines/&lt;name&gt;.sh &lt;target&gt; [flags]</code>.</p>
+<p>The pipelines are shell scripts in <code>30-automation/pipelines/</code>. They cost no tokens, so they're always the first choice. Start them from RECN, from HOME's suggestions, with <code>RUN &lt;name&gt;</code>, or in a shell: <code>30-automation/pipelines/&lt;name&gt;.sh &lt;target&gt; [flags]</code>. Which ones HUNT offers is up to you: see <a href="#p-list">Your list of pipelines</a>.</p>
 <figure class="diagram" id="fig-d4">
 <svg class="d" viewBox="0 0 1000 474" role="img" aria-labelledby="d4t">
   <title id="d4t">The order in which the pipelines feed each other</title>
@@ -841,6 +844,8 @@ After creating, HUNT reads the files back through the same code the guardrails u
   <rect class="box free" x="740" y="20" width="240" height="72" rx="5"/><text x="754" y="46">scan-safe</text><text x="754" y="66" class="s">nuclei, safe tags only</text><text x="754" y="83" class="s">hits are leads, not findings</text>
   <path class="ln" d="M690,56 H718 V222 H736"/>
   <path class="ln" d="M690,326 H718 V252 H736"/>
+  <path class="ln" d="M728,8 V146 H736"/>
+  <rect class="box free" x="740" y="110" width="240" height="72" rx="5"/><text x="754" y="136">screenshots, vuln-intel</text><text x="754" y="156" class="s">login pages first; versions</text><text x="754" y="173" class="s">with known exploits (T0)</text>
   <rect class="box free" x="740" y="200" width="240" height="72" rx="5"/><text x="754" y="226">origin-finder</text><text x="754" y="246" class="s">the server behind the WAF</text><text x="754" y="263" class="s">in-scope IPs: origin-leads.md</text>
   <path class="ln" d="M315,242 V418 H860 V386"/>
   <text x="330" y="412" class="s">401 and 403 answers</text>
@@ -858,6 +863,18 @@ After creating, HUNT reads the files back through the same code the guardrails u
 <div class="key"><span class="k-f">free, runs on your click</span><span class="k-h">free, but sends attack-like traffic: needs your approval</span></div>
 <figcaption>Figure 7. Each pipeline reads what the earlier ones wrote. Passive recon needs nothing; everything else needs active recon's list of live services.</figcaption>
 </figure>
+
+<h3 id="p-list">Your list of pipelines: <code>pipelines.conf</code></h3>
+<p>HUNT doesn't have pipelines built in. It shows and starts what <code>30-automation/pipelines/pipelines.conf</code> lists, a plain text file you own. RECN's table, HOME's labels and buttons, the command line's <code>RUN</code>, the <code>/abc</code> briefing and the order of <code>SUMMARY.md</code> all come from it, read fresh every time. One line per pipeline, five fields:</p>
+<pre><code><span class="c"># name      | tier | label       | options                    | what it does</span>
+vuln-intel   | T0   | vuln intel  | -                          | versions → known CVEs → vuln-intel.md
+screenshots  | T1   | screenshots | --redirects --no-eyeballer | aquatone + EyeBaller → screenshots.md</code></pre>
+<ul>
+<li><b>name</b> runs <code>&lt;name&gt;.sh</code> in the same folder, with the session name. <b>tier</b> is T0, T1 or T2 (a T2 script must check its own approval, like bypass-403). <b>label</b> is the short name on buttons. <b>options</b> are the only flags HUNT will pass (<code>-</code> for none). <b>what</b> is the line RECN shows.</li>
+<li>To <b>hide</b> one, put <code>#</code> in front. To <b>add</b> one, write its script (source <code>lib.sh</code> and you get the scope check, STOP, rate limit, headers, logging and the summary for free; the folder's README says how), then add its line. To <b>reorder</b>, move lines.</li>
+<li>HUNT starts a pipeline only if its line is valid <b>and</b> its script exists, and passes only the flags on its line. A line it can't read is shown in RECN with the reason and never run. From a terminal: <code>30-automation/scripts/pipes.py check</code>.</li>
+<li>Agents never edit it (AGENTS.md section 2). An agent that writes a new script asks you, in HITL, to add its line.</li>
+</ul>
 
 <h3>What every pipeline does the same way</h3>
 <ul>
@@ -878,7 +895,19 @@ After creating, HUNT reads the files back through the same code the guardrails u
 <tr><td><code>recon-active</code></td><td class="t0">T1</td><td class="wrap1">Scope filter, dnsx resolution, optional gotator permutations (<code>--permute</code>, much more DNS traffic, through public resolvers), CNAMEs, httpx probe on <code>PROBE_PORTS</code>, then the HTTP history diff.</td><td class="wrap1"><code>recon/dns/resolved.txt</code>, <code>recon/http/live.txt</code>, <code>new-live_&lt;day&gt;.txt</code>, <code>http-changes.md</code></td></tr>
 <tr><td><code>map</code></td><td class="t0">T1</td><td class="wrap1">katana crawl (exact hosts only, <code>KATANA_DEPTH</code>), uro, JavaScript download through req, LinkFinder endpoints and SecretFinder leads (offline), parameter names.</td><td class="wrap1"><code>recon/urls/all.txt</code>, <code>recon/js/endpoints.txt</code>, <code>recon/js/secret-leads_&lt;day&gt;.txt</code>, <code>recon/params/</code></td></tr>
 <tr><td><code>scan-safe</code></td><td class="t0">T1</td><td class="wrap1">nuclei with the tech, exposure, misconfig and takeover tags, never dos, intrusive or fuzz. If <code>program.md</code> ticks "full nuclei run", all templates except those three.</td><td class="wrap1"><code>scans/nuclei_safe_&lt;day&gt;.jsonl</code> (SURF's nuclei tab)</td></tr>
+<tr><td><code>screenshots</code></td><td class="t0">T1</td><td class="wrap1">aquatone: one 1440×900 screenshot per live service (scope-checked again, the program's headers, 2 at a time) and a report that groups look-alike pages. Then EyeBaller, offline, sorts them: login pages, old-looking apps, web apps, custom 404s, parked domains. Services that redirect are skipped and listed with where they point, because a browser would follow them, maybe off scope; <code>--redirects</code> includes them. <code>--no-eyeballer</code> skips the sorting.</td><td class="wrap1"><code>recon/screenshots/screenshots.md</code> (the triage list), <code>aquatone_&lt;time&gt;/aquatone_report.html</code></td></tr>
+<tr><td><code>vuln-intel</code></td><td class="t0">T0</td><td class="wrap1">Every technology and version httpx saw → SecurityContext advisories, ranked. Nothing reaches the target. See <a href="#p-intel">below</a>.</td><td class="wrap1"><code>recon/osint/vuln-intel.md</code></td></tr>
 </tbody></table></div>
+
+<h3 id="p-intel">Vuln intel: which versions have known exploits</h3>
+<figure class="shot"><img src="img/intel.png" alt="The INTEL window for Apache 2.4.49: 89 advisories, the known exploited path traversals first" width="1600" height="950" loading="lazy"><figcaption>INTEL Apache 2.4.49: the two known exploited path traversals come first, each with a nuclei template and a public exploit.</figcaption></figure>
+<p>httpx already records versions (<code>jQuery:3.4.1</code>, <code>nginx/1.18.0</code>, <code>PHP:7.4.3</code>). The <code>vuln-intel</code> pipeline looks each one up once in SecurityContext, a free index of CVEs and exploits by ProjectDiscovery, and writes <code>recon/osint/vuln-intel.md</code>: a table of versions with advisories, most urgent first (known exploited, then a nuclei template, a public exploit, critical, high, EPSS), then each version's advisories with the services running it.</p>
+<ul>
+<li><b>What leaves the machine:</b> technology names and versions, to <code>api.securitycontext.com</code>. Never a host, a URL or the program's name. If <code>program.md</code> limits sharing with third parties, it looks nothing up and says so. Answers are kept 24 hours, so a second run is instant.</li>
+<li><b>Which product a name means</b> is in <code>20-resources/configs/vuln-intel-map.txt</code>, your file: <code>nginx | product f5:nginx</code>, <code>jquery | package npm/jquery</code>, <code>cloudflare | skip</code>. A name it doesn't list is used only if a product has exactly that name. The report's <i>Couldn't match</i> section lists the rest: add a line and run it again.</li>
+<li><b>One at a time:</b> type <code>INTEL &lt;what&gt;</code> in the command line, or click a technology in SURF.</li>
+<li><b>Intel is a lead, never a finding.</b> A version in an affected range still has to be checked on the service: the feature may be off, or the distribution may have patched it (an Ubuntu <code>nginx/1.18.0</code> often is).</li>
+</ul>
 
 <h3 id="p-history">History: what changed since last time</h3>
 <p>Three pipelines keep every snapshot and report differences. They get more useful with every run, which is why the monitor runs them on a schedule.</p>
@@ -1065,7 +1094,7 @@ what now?          <span class="c"># the free abc briefing, launches nothing</sp
 <tr><td><code>00-hitl/</code></td><td class="wrap1">STOP, the global HELM.md, approval requests in <code>pending/</code>, <code>approved/</code>, <code>rejected/</code>, and their templates</td><td class="wrap1">agents create requests; only you decide them</td></tr>
 <tr><td><code>10-tools/</code></td><td class="wrap1">Every tool, by phase, each with a <code>TOOL.md</code> card; <code>bin/</code> holds the commands (on your PATH)</td><td class="wrap1">read and run</td></tr>
 <tr><td><code>20-resources/</code></td><td class="wrap1">Wordlists, payloads, resolvers, templates, configs (never secrets)</td><td class="wrap1">agents may add to <code>wordlists/custom/</code></td></tr>
-<tr><td><code>30-automation/</code></td><td class="wrap1">The guardrail scripts (<code>scope-check.py</code>, <code>hitl-request.sh</code>, <code>helm.py</code>, <code>abc.py</code>), the pipelines, cron examples</td><td class="wrap1">nobody edits scope-check or hitl-request but you</td></tr>
+<tr><td><code>30-automation/</code></td><td class="wrap1">The guardrail scripts (<code>scope-check.py</code>, <code>hitl-request.sh</code>, <code>helm.py</code>, <code>abc.py</code>, <code>pipes.py</code>), the pipelines and <code>pipelines/pipelines.conf</code> (your list of them), cron examples</td><td class="wrap1">nobody edits scope-check or hitl-request but you</td></tr>
 <tr><td><code>40-agents/</code></td><td class="wrap1">Agent roles, playbooks, prompts, the validator ledger</td><td class="wrap1">you; the validator writes the ledger</td></tr>
 <tr><td><code>50-targets/</code></td><td class="wrap1">One link per program, pointing to <code>~/Desktop/Hunts/&lt;name&gt;/</code>; <code>_template/</code> is the blueprint</td><td class="wrap1">see below</td></tr>
 <tr><td><code>60-knowledge/</code></td><td class="wrap1">Methodology, checklists per bug class and feature, cheatsheets, writeups, lessons learned</td><td class="wrap1">agents append lessons</td></tr>
@@ -1170,8 +1199,14 @@ js-diff.sh &lt;t&gt;
 waf-map.sh &lt;t&gt;
 origin-finder.sh &lt;t&gt;
 scan-safe.sh &lt;t&gt;
+screenshots.sh &lt;t&gt; [--redirects] [--no-eyeballer]
+vuln-intel.sh &lt;t&gt;                                   <span class="c"># T0: names + versions to SecurityContext only</span>
 bypass-403.sh &lt;t&gt; [--helm] [--methods]
-monitor.sh &lt;t|all&gt; [--map] [--scan] [--permute] [--dns] [--js]</code></pre>
+monitor.sh &lt;t|all&gt; [--map] [--scan] [--permute] [--dns] [--js]
+../scripts/pipes.py check                            <span class="c"># is pipelines.conf readable, does every script exist?</span>
+vulnintel.py intel &lt;what&gt;                            <span class="c"># what INTEL shows: CVE, vendor:product@v, npm/name@v, tech + version</span>
+secctx cve|product|package|repo|search …             <span class="c"># SecurityContext directly (10-tools/bin)</span>
+eyeballer &lt;screenshots folder&gt; --out &lt;dir&gt;           <span class="c"># sort screenshots offline (10-tools/bin)</span></code></pre>
 <h4>Asking the history (no traffic)</h4>
 <pre><code>30-a/pipelines/httphist.py &lt;t&gt; url &lt;url&gt; | changes
 30-a/pipelines/dnshist.py &lt;t&gt; host &lt;name&gt; | ip &lt;ip&gt; | changes | leads

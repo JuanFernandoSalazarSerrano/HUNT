@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import agents, data, helmio, hitl, jobs, sessions
+from . import agents, data, helmio, hitl, jobs, pipesio, sessions
 from .paths import HITL, ROOT, STOP, TARGETS, TERM, abc_mod, rel_root, tdir
 from .programfile import Wizard, render
 
@@ -109,7 +109,7 @@ async def events(request: Request):
                 except OSError:
                     h.update(b"-")
             return h.hexdigest()[:10]
-        out = {"global": sig(HITL / "pending", HITL / "approved", HITL / "rejected", STOP, TARGETS, HITL / "HELM.md")
+        out = {"global": sig(HITL / "pending", HITL / "approved", HITL / "rejected", STOP, TARGETS, HITL / "HELM.md", pipesio.FILE)
                          + str(sum(1 for j in jobs.JOBS.values() if j.ended is None))}
         for d in TARGETS.iterdir() if TARGETS.is_dir() else []:
             if d.is_dir() and d.name != "_template":
@@ -249,6 +249,26 @@ class HelmBody(BaseModel):
 @app.put("/api/helm")
 def helm_put(b: HelmBody):
     return helmio.put(b.scope, b.target, b.text)
+
+
+# ---------------- pipelines.conf: the pipelines you list ----------------
+@app.get("/api/pipelines")
+def pipelines_get():
+    return pipesio.listing()
+
+
+@app.put("/api/pipelines")
+def pipelines_put(b: TextBody):
+    return pipesio.put(b.text)
+
+
+class IntelBody(BaseModel):
+    q: str
+
+
+@app.post("/api/intel")
+def intel(b: IntelBody):
+    return pipesio.intel(b.q)
 
 
 # ---------------- PRXY: only in the HUNT window ----------------

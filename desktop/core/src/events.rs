@@ -82,7 +82,7 @@ pub fn fingerprint() -> BTreeMap<String, String> {
     let hitl = &p().hitl;
     let mut out = BTreeMap::new();
     let g = sig(&[hitl.join("pending"), hitl.join("approved"), hitl.join("rejected"), p().stop.clone(), p().targets.clone(),
-                  hitl.join("HELM.md")]);
+                  hitl.join("HELM.md"), crate::pipes::path()]);
     out.insert("global".to_string(), g + &jobs::running_count().to_string());
     out.insert("proxies".to_string(), crate::proxies::signature());
     for d in all_target_dirs() {

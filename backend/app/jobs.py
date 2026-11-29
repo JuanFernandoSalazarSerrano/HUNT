@@ -14,12 +14,11 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from . import pipesio
 from .paths import ROOT, STOP, TARGETS, tdir
 from .sessions import event
 
 PIPE_DIR = ROOT / "30-automation/pipelines"
-PIPELINES = {"recon-passive": set(), "recon-active": {"--permute"}, "dns-history": set(), "map": set(), "js-diff": set(),
-             "waf-map": set(), "origin-finder": set(), "scan-safe": set(), "bypass-403": {"--helm", "--methods"}, "monitor": {"--map", "--scan", "--permute", "--dns", "--js"}}
 TUNABLES = {"PROBE_PORTS": r"^[0-9,\-]{1,200}$", "KATANA_DEPTH": r"^[1-5]$", "MAX_JS": r"^[0-9]{1,5}$",
             "DNS_RATE": r"^[0-9]{1,4}$", "STEP_TIMEOUT": r"^[0-9]{2,5}$", "PERMUTE_MAX": r"^[0-9]{1,7}$"}
 
@@ -191,9 +190,8 @@ def start(target: str, kind: str, label: str, argv: list[str], env: dict | None 
 
 
 def start_pipeline(target: str, name: str, flags: list[str], tunables: dict) -> Job:
-    if name not in PIPELINES:
-        raise HTTPException(400, f"unknown pipeline {name}")
-    bad = [f for f in flags if f not in PIPELINES[name]]
+    allowed = pipesio.runnable(name)["flags"]   # listed in pipelines.conf, valid, and its script exists
+    bad = [f for f in flags if f not in allowed]
     if bad:
         raise HTTPException(400, f"flags not allowed for {name}: {bad}")
     env = {}
