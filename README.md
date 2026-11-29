@@ -1,0 +1,128 @@
+# HUNT
+
+The Bloomberg-style front end of a bug bounty workspace. One keyboard-driven screen for the whole flow: start a
+**hunting session** with a wizard, run the free pipelines, read the attack surface, decide approvals, move findings,
+launch Claude agents, and hit STOP.
+
+HUNT lives in the workspace as `<workspace>/80-terminal` and calls the workspace's own scripts (scope check, briefing,
+pipelines, `req`, HELM rules). **[docs/CONNECTING.md](docs/CONNECTING.md)** says where to put it, what it expects
+around it, what it writes, and how to install and check it. The full manual with screenshots and diagrams is in the
+workspace, at `MANUAL/index.html`. This README is the short version.
+
+```bash
+hunt                   # = 80-terminal/run.sh: opens the HUNT window (rebuilds screens/binary if the code changed).
+                       #   It runs detached: close the terminal whenever you like. Log: .run/hunt-window.log
+hunt --fg              # the window attached to this terminal (its output shown here, for debugging)
+hunt --build           # only rebuild the window
+hunt --old             # the previous version: Python server on http://127.0.0.1:7777 + your browser
+hunt --old --no-open   # … without opening the browser
+hunt --old --dev       # … with Vite hot reload on :5173 while editing the screens
+HUNT_GPU=1 hunt        # let WebKit use GPU compositing (off by default, see "Staying current, staying light")
+```
+
+HUNT is a native window (Tauri 2 on WebKitGTK): a Rust core does everything the Python server did, and the same
+React screens are drawn inside the window. There's no browser tab, no HTTP server and no port. Only one HUNT runs at a
+time (the window, or the browser version, never both). First build needs Rust (`~/.cargo/bin`) and, once:
+`sudo apt install libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libxdo-dev`.
+If the window can't be built, `hunt` says why and starts the browser version.
+
+## Hunting sessions
+- One session per program, in **`~/Desktop/Hunts/<name>/`** (change it with `HUNTS_DIR=...`).
+- `50-targets/<name>` is a **symlink** to it, so `scope-check.py`, `req`, the pipelines, `abc.py`, cron and
+  the agents all work unchanged. `→ Hunts` on HOME moves an older `50-targets/` folder there.
+- The **NEW** wizard writes `program.md`, `scope/` and `.secrets/targets/<name>.env` (chmod 600, never shown
+  again), then reads them back through `req.parse_program` and `scope-check` to prove the guardrails see what you typed.
+  Program search uses `~/Desktop/chaos-bugbounty-list.json`. Its domains are suggestions only, never scope.
+- `session.json` keeps the sittings. Selecting a session opens a sitting, and **CLOSE** (or JRNL → close sitting) writes a
+  journal entry: duration, commands sent to the target, approvals and finding moves made in the terminal.
+
+## Screens
+| Key | Code | What |
+|---|---|---|
+| F1 | HOME | sessions table, abc briefing, next moves as buttons |
+| F2 | SCOP | edit in/out scope + program.md (history in `scope/.history/`), scope tester |
+| F3 | RECN | run the free pipelines (live log, kill), SUMMARY.md |
+| F4 | SURF | live hosts (NEW / 403 / BLOCKED filters, → REQ, +HUNT), nuclei hits |
+| F5 | URLS | JS endpoints, params, URLs, subdomains, CNAMEs, secret **leads** |
+| F6 | HUNT | `notes/attack-surface.md` as an editable, reorderable table |
+| F7 | HITL | approvals queue: **A**pprove (conditions, expiry) / **R**eject (reason) |
+| F8 | FIND | candidates → validator → validated/rejected (+ lesson) → drafts → submitted |
+| F9 | AGNT | launch a Claude subagent: preview prompt + cost, then confirm |
+| F10 | REQ | one request through `req` (T2 methods/bodies need an approval) |
+| F11 | PAINT | sketch board: pen, eraser, 6 colors, undo (Ctrl+Z). Kept per session in the window's storage; **Save to session** writes `notes/sketches/sketch_<ts>.png` (no session: `~/Downloads/sketch_<ts>.png`) |
+| F12 | HELM | the steering wheel: `00-hitl/HELM.md` (global) and `50-targets/<t>/HELM.md` (session). Every agent reads them first. Lines under `## Approvals` (`- what \| hosts \| rate`) are standing T2 approvals until you delete them; the tab shows each one's age and why a malformed line is ignored. Saving asks first and lists new approval lines. Old versions in `.helm-history/` |
+| | PRXY | helper proxies and the OOB listener: every `proxy.json` under `10-tools/06-proxy/` and `10-tools/07-oob-callbacks/` (ja4 impersonator, interactsh). Start / Stop / Restart with the options it declares, state (UP, STARTING, NOT LISTENING, OUTSIDE HUNT, DIED), PID, uptime, log tail, values to copy (interactsh's callback domain), the Burp setup lines. Burp and Caido are watched only (`watch_apps` in `config.json`). Window only: `hunt --old` shows a notice |
+| | LOGS · JRNL · NEW | agent-actions / blocks / pipeline logs · journal & sitting · wizard |
+
+Command line (`/` to focus): `ACME SURF` · `HITL` · `RUN map` · `RUN recon-active --permute` · `STOP` ·
+`LAYOUT 1|2|4` · `1`–`4` (focus pane) · `CLOSE` · `HELP`. Each pane can show any screen (click its code).
+
+## Guardrails
+- Window: no listening port at all, so nothing on the network or in a browser can reach it. The screens talk to the
+  core over the window's private channel. Only HUNT's own pages load in the window. A link opens in your normal
+  browser (http/https only), and anything else is refused, so a target page can never run inside HUNT.
+  Strict CSP, and no popups.
+- Closing the window while jobs or HUNT-started proxies run asks first. **Stop and close** stops the jobs the way STOP
+  does and the proxies HUNT started (their stop signal, then SIGKILL after 5 s). Proxies started outside HUNT stay up.
+- PRXY starts only what a `proxy.json` declares: its `run.sh` inside its own folder, with only its declared options
+  (choices or a safe character set; never PATH, LD_*, PYTHON*…). Detached in its own session, PID and log in
+  `.run/proxies/`. STOP leaves proxies up (your manual Burp traffic keeps flowing); it still halts agents and req.
+- HELM is yours: the tab is the only writer besides your editor. Approval lines never cover out-of-scope hosts, T3 or
+  Forbidden actions, anything while STOP exists, or what program.md bans. `req --approval HELM` checks every hop.
+- Browser version (`--old`): binds to 127.0.0.1 only. Every API call needs the per-launch token (`.run/token`, chmod 600,
+  injected in the page), and Host + Origin are checked, so target sites open in the same browser can't drive it.
+- Runs only whitelisted jobs: the 10 pipelines, monitor included (fixed flags, validated tunables) and fixed agent prompts. One job per
+  target. STOP touches `00-hitl/STOP` and kills the whole process tree of running jobs.
+- `.secrets/` is never served. The validator prompt is only `run validator on <candidate path>` plus the fixed HELM
+  sentence every agent prompt ends with (`HELM first: read 00-hitl/HELM.md and 50-targets/<t>/HELM.md`).
+- The terminal is **your** hand: approvals, scope edits and finding moves are human actions. Agents never call it.
+
+## Staying current, staying light
+- **Change feed.** Every 2 s the core fingerprints the files that matter (name, size, mtime) and tells the screens
+  which keys changed: `global` (00-hitl, STOP, the session list, global HELM, running jobs), `proxies`, and one key
+  per **area** of each session: `<t>/recon` (`recon/http`, `subdomains`, `js`, `dns`, `urls`, `params`, `waf`),
+  `<t>/scans`, `<t>/notes`, `<t>/scope`, `<t>/find` (findings + reports), `<t>/meta` (files at the session root:
+  program.md, SUMMARY.md, HELM.md, session.json), `<t>/runs` (blocks, terminal jobs, pipeline summaries) and
+  `<t>/logs` (all of `logs/`). A screen reloads only when an area it reads changes, so a running pipeline writing its
+  log every second no longer reloads SURF or re-runs `abc.py` for HOME. The map is in two places that must agree:
+  `AREAS` in `core/src/events.rs` and `AREAS_OF` in `frontend/src/ui.tsx` (a query not listed there reloads on any
+  change in its session). The `--old` server still sends one key per session, which the screens read as "everything".
+- **Cache.** The heavy reads (SURF's hosts from every `httpx_*.jsonl`, nuclei hits, the unfiltered lists, the agent
+  cost table) are kept in memory and recomputed only when one of their files changes. On a 4,000-host / 500,000-URL
+  test session: SURF 1.2 s → 0.5 s on a change and ~10 ms otherwise; URLS 150 ms → ~8 ms.
+- **CPU.** WebKitGTK's GPU compositing redraws the whole window on every animation frame, and without a 3D driver
+  (VMs, remote desktops) that runs on the CPU: the scrolling tape alone kept ~2 cores busy. HUNT turns compositing off
+  (`WEBKIT_DISABLE_COMPOSITING_MODE=1`) unless you start it with `HUNT_GPU=1`, and the tape moves in 20 steps a second.
+  Idle with four panes: ~2 % CPU with the tape paused (hover it), ~12 % while it scrolls (was ~220 %).
+
+## Agents (AGNT)
+Runs `claude -p "<fixed prompt>" --output-format stream-json --verbose --max-turns N` from `Tools/`, so CLAUDE.md,
+AGENTS.md and `.claude/agents/` load. Cost (USD, turns) is recorded in `logs/terminal-jobs.jsonl`.
+Tune `config.json`: `max_turns`, `model`, and `agent_extra_args`. The default `--permission-mode acceptEdits` lets agents
+write files; Bash follows your Claude Code permission settings. If headless runs stall on permissions, allow the
+workspace scripts in `.claude/settings.json` (the `/fewer-permission-prompts` skill helps).
+
+## Code
+`desktop/` the window. `core/` (crate `hunt-core`) is the Rust port of `backend/app/`, one module per Python file, with
+the same paths, JSON and error statuses: `sessions.rs`, `programfile.rs`, `data.rs`, `hitl.rs`, `jobs.rs` (runner, live
+output, tree kill), `agents.rs`, `events.rs`, `router.rs`, plus v2's `helm.rs` (read/save HELM with history; the
+approval rules come from `30-automation/scripts/helm.py` through `bridge.py`) and `proxies.rs` (PRXY: `proxy.json`
+discovery, start/stop/reap, port owners from `/proc`, Burp/Caido watch). `src-tauri/` is the window (`main.rs`: IPC commands, nav guard,
+single instance, close prompt). `bridge.py` runs `scope-check`, `req.parse_program` and `abc.py`'s cost table from the
+original Python, so those rules exist once. `hunt-api GET /api/...` (in `desktop/target/release/`) prints any read
+endpoint as JSON for scripts; it refuses writes.
+Tests: `cd desktop && cargo test --locked` (unit), plus `core/tests/drive.rs` (replays API steps against a scratch copy)
+and `core/tests/v2.rs` (HELM + PRXY: `cargo test --test v2 -- --ignored --test-threads 1` with `HUNT_ROOT` on a scratch
+copy that has test proxies in `10-tools/06-proxy/test/` and a fake `interactsh-client` first on PATH).
+Test against a copy of the workspace: `HUNT_ROOT=<copy> HUNTS_DIR=<copy>/Hunts` (never the real `00-hitl/`). The window,
+`hunt-api` and the core tests honour `HUNT_ROOT`; the `--old` server doesn't (it always serves the workspace it sits
+in, and writes its token to its own `.run/`), so test it only from a full copy of `Tools/`.
+`backend/app/` FastAPI (the `--old` version): `sessions.py` · `programfile.py` · `data.py` · `hitl.py` · `jobs.py` ·
+`agents.py` · `helmio.py` · `main.py` (PRXY there only answers "needs the window").
+`frontend/src/` React 18 + Vite + TanStack Query/Table/Virtual: `App.tsx` (tape, clock, F-keys, panes, command line,
+change feed), `ui.tsx` (shared parts + `AREAS_OF`), `pipes.ts` (the pipeline list: RECN, HOME and `RUN` share it; it
+must match `PIPELINES` in `core/src/jobs.rs`), `screens/*.tsx`, `api.ts` (window IPC, or fetch + token in the browser).
+Both versions reuse `abc.py --json`, `req.parse_program`, `scope-check` and the pipelines.
+JSON Lines files (`httpx_*.jsonl`, `nuclei_*.jsonl`, `blocks.jsonl`…) are split on `\n` only, never with
+`splitlines`: a raw U+0085 or U+2028 inside a JSON string (a Windows-1252 "…" read as Latin-1 becomes U+0085) would
+otherwise cut the record and drop it.

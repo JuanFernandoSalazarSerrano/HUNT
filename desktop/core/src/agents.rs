@@ -1,0 +1,161 @@
+//! Launch Claude Code subagents headless from fixed prompt templates. The human's confirmed click is the
+//! explicit request (port of backend/app/agents.py).
+
+use crate::data::hunt_get;
+use crate::paths::{p, rel_root, tdir};
+use crate::sessions::bridge;
+use crate::util::{self, py_str};
+use crate::{err, jobs, R};
+use serde_json::{json, Map, Value};
+use std::fs;
+
+pub const AGENTS: &[&str] = &["recon", "mapper", "scanner", "hunter", "validator", "reporter", "monitor"];
+
+fn defaults() -> Map<String, Value> {
+    // headless runs can't answer permission prompts. acceptEdits lets agents write notes/candidates; Bash
+    // still follows your Claude Code permission settings (.claude/settings*.json). Tune here if runs stall.
+    match json!({"claude_bin": "claude", "max_turns": 60, "agent_extra_args": ["--permission-mode", "acceptEdits"], "model": ""}) {
+        Value::Object(m) => m,
+        _ => unreachable!(),
+    }
+}
+
+pub fn config() -> Map<String, Value> {
+    let mut c = defaults();
+    if let Some(Value::Object(o)) = fs::read_to_string(p().term.join("config.json")).ok().and_then(|s| serde_json::from_str(&s).ok()) {
+        c.extend(o);
+    }
+    c
+}
+
+fn claude_bin(c: &Map<String, Value>) -> String {
+    py_str(c.get("claude_bin").unwrap_or(&json!("claude")))
+}
+
+pub fn classes() -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(p().root.join("10-tools/05-vuln-classes"))
+        .map(|rd| rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// The cost per agent lives in abc.py (one table for the briefing and AGNT). Read once per abc.py version,
+/// not on every AGNT refresh (each read starts Python).
+pub fn cost_table() -> R<Value> {
+    let inputs = [p().root.join("30-automation/scripts/abc.py"), p().term.join("desktop/bridge.py")];
+    util::memo("cost", &inputs, || bridge(&["cost"], None))
+}
+
+fn hunt_assets(target: &str) -> R<Vec<(String, String)>> {
+    let h = hunt_get(target)?;
+    Ok(h["rows"]
+        .as_array()
+        .map(|a| a.iter().map(|r| (py_str(&r["asset"]), py_str(&r["status"]))).collect())
+        .unwrap_or_default())
+}
+
+pub fn options(target: &str) -> R<Value> {
+    let t = tdir(target)?;
+    let list = |sub: &str| {
+        let mut v: Vec<String> = util::glob(&t, &format!("{sub}/*.md")).iter().map(|f| rel_root(f)).collect();
+        v.sort();
+        v
+    };
+    let hunt: Vec<String> = hunt_assets(target)?
+        .into_iter()
+        .filter(|(_, s)| ["todo", "next", ""].contains(&s.to_lowercase().as_str()))
+        .map(|(a, _)| a)
+        .take(30)
+        .collect();
+    let c = config();
+    Ok(json!({"agents": AGENTS, "cost": cost_table()?, "classes": classes(), "candidates": list("findings/candidates"),
+              "validated": list("findings/validated"), "hunt": hunt, "claude_found": util::which(&claude_bin(&c)).is_some(),
+              "config": c}))
+}
+
+/// The fixed prompt, plus the HELM sentence every run gets (the steering is in the files, never in the prompt).
+pub fn prompt_for(target: &str, agent: &str, cls: &str, file: &str, asset: &str) -> R<String> {
+    let base = base_prompt(target, agent, cls, file, asset)?;
+    Ok(format!("{base}. HELM first: read 00-hitl/HELM.md and 50-targets/{target}/HELM.md (missing or empty = skip)"))
+}
+
+fn base_prompt(target: &str, agent: &str, cls: &str, file: &str, asset: &str) -> R<String> {
+    let t = tdir(target)?;
+    match agent {
+        "recon" | "mapper" | "scanner" | "monitor" => Ok(format!("run {agent} on {target}")),
+        "hunter" => {
+            if !classes().iter().any(|c| c == cls) {
+                return err(400, "pick a vuln class");
+            }
+            let mut pr = format!("run hunter on {target}, class {cls}");
+            if !asset.is_empty() {
+                if !hunt_assets(target)?.iter().any(|(a, _)| a == asset) {
+                    return err(400, "asset must be a row of the hunt list");
+                }
+                pr += &format!(", focus on hunt-list item: {asset}");
+            }
+            Ok(pr)
+        }
+        "validator" | "reporter" => {
+            let sub = if agent == "validator" { "findings/candidates" } else { "findings/validated" };
+            let base = util::resolve(&t.join(sub));
+            let ok = if file.is_empty() {
+                None
+            } else {
+                let f = util::resolve(&p().root.join(file));
+                (f.parent() == Some(base.as_path()) && f.is_file()).then_some(f)
+            };
+            let Some(f) = ok else { return err(400, format!("pick a file from {sub}/")) };
+            // validator: ONLY the target and the path. Never the hunter's reasoning (deny agent must not be anchored)
+            Ok(format!("run {agent} on {}", rel_root(&t.join(sub).join(util::file_name(&f)))))
+        }
+        _ => err(400, "unknown agent"),
+    }
+}
+
+pub fn argv_for(prompt: &str) -> Vec<String> {
+    let c = config();
+    let turns = match c.get("max_turns") {
+        Some(Value::Number(n)) => n.as_f64().map(|f| f.trunc() as i64).unwrap_or(60),
+        Some(Value::String(s)) => s.trim().parse().unwrap_or(60),
+        _ => 60,
+    };
+    let mut argv = vec![claude_bin(&c), "-p".into(), prompt.into(), "--output-format".into(), "stream-json".into(),
+                        "--verbose".into(), "--max-turns".into(), turns.to_string()];
+    if let Some(m) = c.get("model").filter(|m| util::truthy(m)) {
+        argv.push("--model".into());
+        argv.push(py_str(m));
+    }
+    if let Some(Value::Array(a)) = c.get("agent_extra_args") {
+        argv.extend(a.iter().map(py_str));
+    }
+    argv
+}
+
+pub struct Launch<'a> {
+    pub agent: &'a str,
+    pub cls: &'a str,
+    pub file: &'a str,
+    pub asset: &'a str,
+    pub confirm: bool,
+    pub dry_run: bool,
+}
+
+pub fn launch(target: &str, l: Launch) -> R<Value> {
+    let prompt = prompt_for(target, l.agent, l.cls, l.file, l.asset)?;
+    let argv = argv_for(&prompt);
+    let cost = cost_table()?.get(l.agent).cloned().unwrap_or(json!("?"));
+    if l.dry_run || !l.confirm {
+        return Ok(json!({"dry_run": true, "prompt": prompt, "argv": argv, "cost": cost, "cwd": p().root.to_string_lossy()}));
+    }
+    if util::which(&argv[0]).is_none() {
+        return err(500, format!("{} not found on PATH", argv[0]));
+    }
+    let label = if l.cls.is_empty() { l.agent.to_string() } else { format!("{} {}", l.agent, l.cls) };
+    let mut meta = Map::new();
+    meta.insert("prompt".into(), json!(prompt));
+    meta.insert("cost_class".into(), cost);
+    let j = jobs::start(target, "agent", &label, argv, vec![("REQ_AGENT".into(), l.agent.into())], meta)?;
+    Ok(json!({"job": j.public(), "prompt": prompt}))
+}

@@ -1,0 +1,23 @@
+{
+  "claude_bin": "claude",
+  "max_turns": 60,
+  "agent_extra_args": [
+    "--permission-mode",
+    "acceptEdits"
+  ],
+  "model": "",
+  "watch_apps": [
+    {
+      "name": "Burp Suite",
+      "match": "(?i)burpsuite",
+      "port": 8080,
+      "note": "req's Burp setting (BURP in req.py) is http://127.0.0.1:8080"
+    },
+    {
+      "name": "Caido",
+      "match": "(?i)^caido",
+      "port": 8080,
+      "note": ""
+    }
+  ]
+}

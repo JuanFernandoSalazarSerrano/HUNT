@@ -1,0 +1,15 @@
+[package]
+name = "hunt"
+version = "0.1.0"
+edition = "2021"
+description = "HUNT terminal: the native window (Tauri) around hunt-core"
+
+[build-dependencies]
+tauri-build = { version = "=2.7.4", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.5", features = ["custom-protocol"] }  # embed frontend/dist (no dev server)
+tauri-plugin-opener = "=2.7.3"
+hunt-core = { path = "../core" }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["sync", "macros"] }

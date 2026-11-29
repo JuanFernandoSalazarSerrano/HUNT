@@ -1,0 +1,266 @@
+//! HUNT v2 checks (HELM + PRXY). Not a normal test: it starts processes and writes files, so it only runs when
+//! asked, against a scratch copy of the workspace:
+//!   HUNT_ROOT=<scratch>/Tools HUNTS_DIR=<scratch>/Hunts PATH=<scratch>/fakebin:$PATH \
+//!     cargo test --test v2 -- --ignored --nocapture --test-threads 1
+//! The scratch copy needs the test proxies in 10-tools/06-proxy/test/ and a fake interactsh-client on PATH.
+
+use serde_json::{json, Value};
+use std::time::Duration;
+
+async fn call(m: &str, p: &str, b: Value) -> Result<Value, (u16, String)> {
+    hunt_core::api(m, p, b).await.map_err(|e| (e.status, e.detail))
+}
+
+async fn ok(m: &str, p: &str, b: Value) -> Value {
+    match call(m, p, b).await {
+        Ok(v) => v,
+        Err((s, d)) => panic!("{m} {p} -> {s} {d}"),
+    }
+}
+
+async fn refused(m: &str, p: &str, b: Value, want: u16, has: &str) {
+    match call(m, p, b.clone()).await {
+        Ok(v) => panic!("{m} {p} {b} should be refused, got {v}"),
+        Err((s, d)) => {
+            assert_eq!(s, want, "{m} {p} {b}: {d}");
+            assert!(d.contains(has), "{m} {p}: {d:?} should mention {has:?}");
+            println!("  refused {s}: {d}");
+        }
+    }
+}
+
+fn row(st: &Value, name: &str) -> Value {
+    st["proxies"].as_array().unwrap().iter().find(|r| r["name"] == name).cloned().unwrap_or_else(|| panic!("no row {name}"))
+}
+
+async fn proxy(name: &str) -> Value {
+    row(&ok("GET", "/api/proxies", Value::Null).await, name)
+}
+
+async fn wait_state(name: &str, want: &str, secs: f64) -> Value {
+    let t0 = std::time::Instant::now();
+    loop {
+        let r = proxy(name).await;
+        if r["state"] == want {
+            return r;
+        }
+        if t0.elapsed().as_secs_f64() > secs {
+            panic!("{name}: state {} ({}) after {secs}s, wanted {want}\nlog:\n{}", r["state"], r["why"], r["log"].as_str().unwrap_or(""));
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+fn root() -> std::path::PathBuf {
+    let r = std::path::PathBuf::from(std::env::var("HUNT_ROOT").expect("HUNT_ROOT must point at a scratch copy"));
+    // the real workspace is the one this code lives in: <workspace>/80-terminal/desktop/core
+    let real = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let inside = match (r.canonicalize(), real.canonicalize()) {
+        (Ok(a), Ok(b)) => a.starts_with(b),
+        _ => false,
+    };
+    assert!(!inside, "refusing to run against the real workspace ({})", real.display());
+    r
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn helm() {
+    let r = root();
+    println!("HELM");
+    let g = ok("GET", "/api/helm", Value::Null).await;
+    assert_eq!(g["global"]["empty"], true);
+    assert!(g["session"].is_null());
+    let v1 = "Focus on IDOR in the API this week.\n\n## Approvals\n- param fuzzing with ffuf | api.acme.test | 2/s\n- not a bullet line\n";
+    let a = ok("PUT", "/api/helm", json!({"scope": "global", "text": v1})).await;
+    let ap = a["global"]["approvals"].as_array().unwrap().clone();
+    assert_eq!(ap.len(), 2);
+    assert_eq!(ap[0]["hosts"], json!(["api.acme.test"]));
+    assert_eq!(ap[0]["rate"], 2.0);
+    assert!(!ap[1]["problems"].as_array().unwrap().is_empty());
+    assert_eq!(a["global"]["history"].as_array().unwrap().len(), 0);
+    let first_mtime = a["global"]["mtime"].as_f64().unwrap();
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let v2 = v1.replace("- not a bullet line\n", "- nuclei full templates | *.acme.test | 1/s\n");
+    let b = ok("PUT", "/api/helm", json!({"scope": "global", "text": v2})).await;
+    let h = b["global"]["history"].as_array().unwrap().clone();
+    assert_eq!(h.len(), 1, "one old version kept");
+    let ap = b["global"]["approvals"].as_array().unwrap();
+    assert!((ap[0]["since"].as_f64().unwrap() - first_mtime).abs() < 0.01, "an unchanged line keeps its first time: {}", ap[0]);
+    assert!(ap[1]["since"].as_f64().unwrap() > first_mtime + 1.0, "the new line is new");
+    let name = h[0]["name"].as_str().unwrap();
+    let old = ok("GET", &format!("/api/helm/history?scope=global&name={name}"), Value::Null).await;
+    assert_eq!(old["text"], v1);
+    assert!((old["mtime"].as_f64().unwrap() - first_mtime).abs() < 0.01, "history keeps the old mtime");
+    // saving the same text again makes no new version
+    let c = ok("PUT", "/api/helm", json!({"scope": "global", "text": v2})).await;
+    assert_eq!(c["global"]["history"].as_array().unwrap().len(), 1);
+
+    let s = ok("PUT", "/api/helm", json!({"scope": "session", "target": "acme", "text": "## Approvals\n- sqlmap level 1 on /login | scope | 1/s\n"})).await;
+    let sa = &s["session"]["approvals"][0];
+    assert_eq!(sa["hosts"], json!(["scope"]), "`scope` works in a session HELM: {sa}");
+    assert!(sa["problems"].as_array().unwrap().is_empty());
+    assert_eq!(s["session"]["path"], "50-targets/acme/HELM.md");
+    assert!(r.join("50-targets/acme/HELM.md").is_file());
+    let sj = std::fs::read_to_string(r.join("50-targets/acme/session.json")).unwrap_or_default();
+    assert!(sj.contains("edited HELM.md in the terminal"), "the edit is a session event");
+    let g2 = ok("PUT", "/api/helm", json!({"scope": "global", "text": "## Approvals\n- x | scope\n"})).await;
+    assert!(!g2["global"]["approvals"][0]["problems"].as_array().unwrap().is_empty(), "`scope` refused in the global HELM");
+    ok("PUT", "/api/helm", json!({"scope": "global", "text": v2})).await;
+
+    refused("PUT", "/api/helm", json!({"scope": "session", "text": "x"}), 400, "needs a target").await;
+    refused("PUT", "/api/helm", json!({"scope": "nope", "text": "x"}), 400, "global or session").await;
+    refused("PUT", "/api/helm", json!({"scope": "session", "target": "../x", "text": "x"}), 400, "bad session name").await;
+    refused("GET", "/api/helm/history?scope=global&name=../../AGENTS.md", Value::Null, 400, "bad history name").await;
+    refused("PUT", "/api/helm", json!({"scope": "global", "text": "a".repeat(200_001)}), 413, "limited").await;
+
+    let st = ok("GET", "/api/state", Value::Null).await;
+    assert_eq!(st["helm"], true);
+    let tape = ok("GET", "/api/tape", Value::Null).await.to_string();
+    assert!(tape.contains("global steering updated") && tape.contains("HELM updated"), "ticker shows both HELM edits");
+    // the one HELM parser answers req's question
+    let chk = |host: &str| {
+        std::process::Command::new("python3").args(["-I", &r.join("30-automation/scripts/helm.py").to_string_lossy(), "check", "acme", host]).output().unwrap()
+    };
+    let o = chk("api.acme.test");
+    assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).starts_with("HELM:global#1"), "{o:?}");
+    let o = chk("x.acme.test");
+    assert!(String::from_utf8_lossy(&o.stdout).starts_with("HELM:global#2"), "wildcard line: {o:?}");
+    let o = chk("acme.test");
+    assert!(String::from_utf8_lossy(&o.stdout).starts_with("HELM:acme#1"), "only the session's `scope` line covers the apex: {o:?}");
+    let pr = hunt_core::agents::prompt_for("acme", "recon", "", "", "").unwrap();
+    assert_eq!(pr, "run recon on acme. HELM first: read 00-hitl/HELM.md and 50-targets/acme/HELM.md (missing or empty = skip)");
+    std::fs::write(r.join("50-targets/acme/findings/candidates/20261127_x.md"), "## Claim\nx\n").unwrap();
+    let pv = hunt_core::agents::prompt_for("acme", "validator", "", "50-targets/acme/findings/candidates/20261127_x.md", "").unwrap();
+    assert_eq!(pv, "run validator on 50-targets/acme/findings/candidates/20261127_x.md. HELM first: read 00-hitl/HELM.md and 50-targets/acme/HELM.md (missing or empty = skip)");
+    println!("HELM ok");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn prxy() {
+    let r = root();
+    println!("PRXY");
+    let st = ok("GET", "/api/proxies", Value::Null).await;
+    let names: Vec<&str> = st["proxies"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+    println!("  found: {names:?}");
+    for n in ["ja4", "interactsh", "echo", "dies"] {
+        assert!(row(&st, n)["problems"].as_array().unwrap().is_empty(), "{n}: {}", row(&st, n)["problems"]);
+    }
+    for (n, has) in [("badrun", "must be a script inside"), ("badenv", "isn't allowed"), ("notjson", "valid JSON")] {
+        let p = row(&st, n)["problems"].to_string();
+        assert!(p.contains(has), "{n}: {p}");
+    }
+    assert!(row(&st, "badenv")["problems"].to_string().contains("._:,/@+-"), "a value with ; is refused");
+    assert!(st["apps"].as_array().unwrap().iter().any(|a| a["name"] == "Burp Suite"));
+
+    refused("POST", "/api/proxies/start", json!({"name": "badrun"}), 400, "fix its proxy.json").await;
+    refused("POST", "/api/proxies/start", json!({"name": "nope"}), 404, "no proxy named").await;
+    refused("POST", "/api/proxies/start", json!({"name": "echo", "options": {"ECHO_MODE": "c"}}), 400, "isn't one of").await;
+    refused("POST", "/api/proxies/start", json!({"name": "echo", "options": {"LD_PRELOAD": "/tmp/x.so"}}), 400, "has no option").await;
+    refused("POST", "/api/proxies/start", json!({"name": "echo", "options": {"ECHO_TAG": "a;id"}}), 400, "only letters").await;
+    refused("POST", "/api/proxies/stop", json!({"name": "echo"}), 409, "isn't running").await;
+
+    let sig0 = hunt_core::proxies::signature();
+    ok("POST", "/api/proxies/start", json!({"name": "echo", "options": {"ECHO_MODE": "b", "ECHO_TAG": "t1"}})).await;
+    let e = wait_state("echo", "up", 8.0).await;
+    assert_ne!(hunt_core::proxies::signature(), sig0, "the feed sees the start");
+    assert!(e["log"].as_str().unwrap().contains("mode=b tag=t1 ldp=none"), "only declared options reach it: {}", e["log"]);
+    assert_eq!(e["options_used"], json!({"ECHO_MODE": "b", "ECHO_TAG": "t1"}));
+    assert_eq!(e["earlier_window"], false);
+    for _ in 0..2 {
+        let _ = std::process::Command::new("curl").args(["-s", "-o", "/dev/null", "http://127.0.0.1:18899/"]).status();
+    }
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let e = proxy("echo").await;
+    assert_eq!(e["show"][0]["value"], 2, "hit count from the log: {}", e["show"]);
+    refused("POST", "/api/proxies/start", json!({"name": "echo"}), 409, "already running").await;
+    assert_eq!(hunt_core::proxies::started_alive(), vec!["echo".to_string()]);
+    assert!(ok("GET", "/api/state", Value::Null).await["proxies_up"].as_u64().unwrap() >= 1);
+
+    // killed from outside: "died"
+    let pid = e["pid"].as_i64().unwrap() as i32;
+    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), nix::sys::signal::Signal::SIGKILL).unwrap();
+    let d = wait_state("echo", "down", 5.0).await;
+    assert_eq!(d["last"]["how"], "died");
+    assert!(d["last"]["detail"].as_str().unwrap().contains("SIGKILL"), "{}", d["last"]);
+
+    // exits at once: "died (exit 3)"
+    ok("POST", "/api/proxies/start", json!({"name": "dies"})).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let d = proxy("dies").await;
+    assert_eq!(d["state"], "down");
+    assert_eq!(d["last"]["detail"], "exit 3");
+    assert!(d["log"].as_str().unwrap().contains("boom: config missing"));
+
+    // port taken by something HUNT didn't start: shown, never started over, never stopped
+    let mut other = std::process::Command::new("python3").args(["-m", "http.server", "18899", "--bind", "127.0.0.1"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let o = wait_state("echo", "outside", 5.0).await;
+    assert!(o["why"].as_str().unwrap().contains(&format!("pid {}", other.id())), "{}", o["why"]);
+    refused("POST", "/api/proxies/start", json!({"name": "echo"}), 409, "already in use").await;
+    refused("POST", "/api/proxies/stop", json!({"name": "echo"}), 409, "started outside HUNT").await;
+    let _ = other.kill();
+    let _ = other.wait();
+
+    // interactsh (fake binary, same output as v1.4.1): callback domain, interactions, stopped with SIGINT
+    ok("POST", "/api/proxies/start", json!({"name": "interactsh", "options": {"OOB_SESSION": "keep", "OOB_POLL": "10"}})).await;
+    tokio::time::sleep(Duration::from_millis(1800)).await;
+    let i = proxy("interactsh").await;
+    assert_eq!(i["state"], "up");
+    assert_eq!(i["show"][0]["value"], "cn5d3r7k3kn0fnv2a1hg8c3ox7d6mu6p1.oast.fun", "{}", i["show"]);
+    assert_eq!(i["show"][0]["copy"], true);
+    assert_eq!(i["show"][1]["value"], 2);
+    ok("POST", "/api/proxies/stop", json!({"name": "interactsh"})).await;
+    let i = wait_state("interactsh", "down", 7.0).await;
+    assert_eq!(i["last"]["how"], "stopped", "{}", i["last"]);
+    assert!(i["log"].as_str().unwrap().contains("session saved on SIGINT"), "PRXY stops it with SIGINT");
+    let data = r.join("10-tools/07-oob-callbacks/interactsh/data");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::fs::metadata(&data).unwrap().permissions().mode() & 0o777, 0o700);
+    assert_eq!(std::fs::metadata(data.join("session.yaml")).unwrap().permissions().mode() & 0o777, 0o600);
+
+    // the real ja4 impersonator (listens on 127.0.0.1 only, sends nothing by itself)
+    ok("POST", "/api/proxies/start", json!({"name": "ja4", "options": {"CHROME_PROFILE": "chrome146"}})).await;
+    let j = wait_state("ja4", "up", 15.0).await;
+    assert!(j["why"].as_str().unwrap().contains("127.0.0.1:8899"), "{}", j["why"]);
+    assert_eq!(j["exposed"], false);
+
+    // STOP leaves proxies up
+    std::fs::write(r.join("00-hitl/STOP"), "test\n").unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let st = ok("GET", "/api/proxies", Value::Null).await;
+    assert_eq!(st["stop"], true);
+    assert_eq!(row(&st, "ja4")["state"], "up");
+    std::fs::remove_file(r.join("00-hitl/STOP")).unwrap();
+
+    // a proxy an earlier window started (pid file, still alive): listed as HUNT's, stopped on close
+    let mut sl = std::process::Command::new("setsid").args(["sleep", "60"]).spawn().unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let spid = sl.id() as i32;
+    let stat = std::fs::read_to_string(format!("/proc/{spid}/stat")).unwrap();
+    let ticks: u64 = stat.rsplit_once(')').unwrap().1.split_whitespace().nth(19).unwrap().parse().unwrap();
+    std::fs::write(r.join("80-terminal/.run/proxies/dies.json"), json!({"pid": spid, "ticks": ticks, "started": 1.0, "window": 1}).to_string()).unwrap();
+    let d = proxy("dies").await;
+    assert_eq!(d["earlier_window"], true);
+    assert_eq!(d["state"], "no-listen");
+
+    ok("POST", "/api/proxies/start", json!({"name": "echo"})).await;
+    wait_state("echo", "up", 8.0).await;
+    let alive = hunt_core::proxies::started_alive();
+    assert_eq!(alive, vec!["dies".to_string(), "echo".to_string(), "ja4".to_string()]);
+    // closing the window
+    assert_eq!(hunt_core::proxies::stop_all("HUNT window closed"), 3);
+    let _ = sl.wait();
+    for n in ["echo", "ja4", "dies"] {
+        let x = wait_state(n, "down", 8.0).await;
+        assert_eq!(x["last"]["how"], "stopped", "{n}: {}", x["last"]);
+    }
+    assert!(hunt_core::proxies::started_alive().is_empty());
+    let ev = ok("GET", "/api/proxies", Value::Null).await["events"].to_string();
+    for t in ["echo started (ECHO_MODE=b ECHO_TAG=t1)", "echo died (killed by SIGKILL)", "dies died (exit 3)", "interactsh stopped", "ja4 stopped"] {
+        assert!(ev.contains(t), "PRXY events: {t:?} missing");
+    }
+    let tape = ok("GET", "/api/tape", Value::Null).await.to_string();
+    assert!(tape.contains("ja4 stopped") && tape.contains("\"t\":\"PRXY\""), "the ticker shows the newest PRXY events");
+    println!("PRXY ok");
+}

@@ -1,0 +1,9 @@
+# build output, dependencies and runtime files: rebuilt or recreated locally, never committed
+desktop/target/
+desktop/src-tauri/gen/
+frontend/node_modules/
+frontend/dist/
+.run/
+__pycache__/
+*.pyc
+*.log

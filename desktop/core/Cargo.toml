@@ -1,0 +1,19 @@
+[package]
+name = "hunt-core"
+version = "0.1.0"
+edition = "2021"
+description = "HUNT terminal core: sessions, jobs, approvals, findings. No UI."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "time", "sync", "io-util", "fs"] }
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+csv = "1"
+base64 = "0.22"
+nix = { version = "0.29", features = ["signal", "process"] }
+
+[[bin]]
+name = "hunt-api"
+path = "src/bin/hunt-api.rs"
