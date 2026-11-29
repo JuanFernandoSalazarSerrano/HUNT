@@ -91,6 +91,7 @@ cd <workspace>
 git clone https://github.com/JuanFernandoSalazarSerrano/HUNT.git 80-terminal
 (cd 80-terminal/frontend && npm ci)
 ln -sfn ../../80-terminal/run.sh 10-tools/bin/hunt         # the `hunt` command
+ln -sfn 80-terminal/docs/manual MANUAL                      # the manual at its workspace path: xdg-open MANUAL/index.html
 export PATH="<workspace>/10-tools/bin:$PATH"               # add this line to ~/.zshrc too
 hunt --build                                                # first build: several minutes
 hunt

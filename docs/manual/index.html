@@ -1,0 +1,1283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUNT manual</title>
+<meta name="description" content="How to use HUNT and the bug bounty workspace: the window, sessions, pipelines, agents, approvals, HELM, req and the guardrails.">
+<style>
+@font-face { font-family: "HUNT Mono"; src: url("fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+@font-face { font-family: "HUNT Mono"; src: url("fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2"); font-weight: 600; }
+:root {
+  --paper: #f3f5f7; --sheet: #ffffff; --ink: #161a1f; --ink-2: #48525d; --ink-3: #6c7782; --rule: #d6dbe1; --code-bg: #eceff3;
+  --amber: #ff9f1c; --amber-ink: #8a4f00; --human: #a85f00; --agent: #2152b0; --guard: #ad2f28; --free: #17703d;
+  --d-fill: #ffffff; --d-line: #5d6773; --d-human: #fff1dc; --d-agent: #e6eefc; --d-guard: #fbe7e5; --d-free: #e3f3e9; --d-file: #eef1f4;
+  --mono: "HUNT Mono", "IBM Plex Mono", "Fira Code", "DejaVu Sans Mono", ui-monospace, monospace;
+  --serif: "Bitstream Charter", Charter, "Iowan Old Style", "Source Serif 4", Georgia, serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e1216; --sheet: #151a20; --ink: #e3e7ec; --ink-2: #a9b3be; --ink-3: #808b97; --rule: #2a323b; --code-bg: #1c232b;
+    --amber-ink: #ffb54a; --human: #ffb54a; --agent: #86a9f2; --guard: #f2837a; --free: #63d394;
+    --d-fill: #171d24; --d-line: #8f9aa6; --d-human: #352710; --d-agent: #17233a; --d-guard: #3b1b19; --d-free: #13301f; --d-file: #1d242c;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e1216; --sheet: #151a20; --ink: #e3e7ec; --ink-2: #a9b3be; --ink-3: #808b97; --rule: #2a323b; --code-bg: #1c232b;
+  --amber-ink: #ffb54a; --human: #ffb54a; --agent: #86a9f2; --guard: #f2837a; --free: #63d394;
+  --d-fill: #171d24; --d-line: #8f9aa6; --d-human: #352710; --d-agent: #17233a; --d-guard: #3b1b19; --d-free: #13301f; --d-file: #1d242c;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.62 var(--serif); }
+a { color: var(--agent); text-underline-offset: 2px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+/* layout: contents on the left, one reading column */
+.wrap { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: 1320px; margin: 0 auto; }
+nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 28px 18px 40px 22px; border-right: 1px solid var(--rule);
+  font: 13px/1.45 var(--mono); }
+nav.toc .brand { display: inline-block; background: var(--amber); color: #111; font-weight: 600; padding: 1px 8px; margin-bottom: 14px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: ch; }
+nav.toc > ol > li { counter-increment: ch; margin: 0 0 7px; }
+nav.toc > ol > li > a::before { content: counter(ch) "  "; color: var(--ink-3); }
+nav.toc a { color: var(--ink-2); text-decoration: none; }
+nav.toc a:hover, nav.toc a.on { color: var(--ink); }
+nav.toc a.on { box-shadow: inset 3px 0 0 var(--amber); padding-left: 7px; }
+nav.toc ol ol { padding-left: 18px; margin-top: 4px; }
+nav.toc ol ol li { margin: 2px 0; font-size: 12px; }
+main { padding: 36px 48px 120px; min-width: 0; }
+main > section { margin-bottom: 64px; }
+p, main li, .lead { max-width: 74ch; }
+
+h1, h2, h3, h4 { font-family: var(--mono); font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+h1 { font-size: 40px; margin: 0 0 10px; }
+h2 { font-size: 27px; margin: 0 0 18px; padding-top: 18px; border-top: 3px solid var(--ink); }
+h2 .num { color: var(--amber-ink); margin-right: 12px; }
+h3 { font-size: 19px; margin: 36px 0 10px; }
+h4 { font-size: 15px; margin: 22px 0 6px; color: var(--ink-2); }
+.lead { font-size: 20px; line-height: 1.5; color: var(--ink-2); margin: 0 0 18px; }
+.meta { font: 13px/1.5 var(--mono); color: var(--ink-3); }
+
+code, pre, kbd, .mono { font-family: var(--mono); }
+code { font-size: 0.84em; background: var(--code-bg); padding: 1px 4px; border-radius: 3px; }
+pre { font-size: 13.5px; line-height: 1.55; background: var(--code-bg); padding: 14px 16px; overflow-x: auto; border-radius: 4px; max-width: 100%; }
+pre code { background: none; padding: 0; font-size: inherit; }
+pre .c { color: var(--ink-3); }
+kbd { font-size: 0.8em; font-weight: 600; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--ink-3); background: var(--sheet); white-space: nowrap; }
+kbd.f { background: var(--amber); color: #111; border-color: #c97700; }
+.scr { font-family: var(--mono); font-weight: 600; font-size: 0.88em; color: var(--amber-ink); white-space: nowrap; }
+.t0 { color: var(--free); font-weight: 600; } .t2 { color: var(--human); font-weight: 600; } .t3 { color: var(--agent); font-weight: 600; } .tx { color: var(--guard); font-weight: 600; }
+
+table { border-collapse: collapse; width: 100%; max-width: 100%; margin: 14px 0 20px; font-size: 15px; line-height: 1.45; }
+th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--rule); }
+th { font: 600 13px/1.4 var(--mono); color: var(--ink-2); border-bottom: 2px solid var(--ink-3); }
+td:first-child { white-space: nowrap; }
+td.wrap1 { white-space: normal; }
+.tbl { overflow-x: auto; }
+
+.note, .warn, .tip { border-left: 4px solid var(--ink-3); background: var(--sheet); padding: 10px 14px; margin: 16px 0; max-width: 78ch; font-size: 16px; }
+.warn { border-color: var(--guard); }
+.tip { border-color: var(--free); }
+.note b:first-child, .warn b:first-child, .tip b:first-child { font-family: var(--mono); font-size: 14px; }
+
+figure { margin: 22px 0 28px; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 4px; background: #000; }
+figure.shot { max-width: 1060px; }
+figcaption { font-size: 14.5px; color: var(--ink-2); margin-top: 8px; max-width: 80ch; }
+figure.diagram { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 16px; max-width: 1060px; overflow-x: auto; }
+figure.diagram svg { display: block; width: 100%; min-width: 720px; height: auto; }
+
+/* annotated screenshot */
+.annot { position: relative; }
+.pin { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px; border-radius: 50%; background: var(--amber); color: #111;
+  font: 600 13px/26px var(--mono); text-align: center; box-shadow: 0 0 0 2px #000, 0 2px 6px rgba(0,0,0,.5); }
+ol.legend { padding-left: 0; list-style: none; counter-reset: pin; max-width: 80ch; }
+ol.legend > li { counter-increment: pin; position: relative; padding-left: 40px; margin: 10px 0; }
+ol.legend > li::before { content: counter(pin); position: absolute; left: 0; top: 1px; width: 26px; height: 26px; border-radius: 50%; background: var(--amber);
+  color: #111; font: 600 13px/26px var(--mono); text-align: center; }
+
+/* numbered procedure steps */
+ol.steps { padding-left: 0; list-style: none; counter-reset: st; }
+ol.steps > li { counter-increment: st; position: relative; padding: 0 0 4px 48px; margin: 0 0 18px; }
+ol.steps > li::before { content: counter(st); position: absolute; left: 0; top: 0; width: 32px; height: 32px; border: 2px solid var(--ink); border-radius: 4px;
+  font: 600 15px/28px var(--mono); text-align: center; }
+ol.steps > li > b:first-child { font-family: var(--mono); font-size: 15.5px; }
+
+/* tier ladder */
+.ladder { display: grid; gap: 4px; margin: 18px 0 24px; max-width: 900px; }
+.rung { display: grid; grid-template-columns: 150px 1fr; border: 1px solid var(--rule); background: var(--sheet); }
+.rung > div:first-child { padding: 10px 12px; font: 600 15px/1.3 var(--mono); border-right: 4px solid currentColor; }
+.rung > div:last-child { padding: 9px 14px; font-size: 15px; }
+.rung small { display: block; font: 400 12px/1.3 var(--mono); color: var(--ink-3); margin-top: 3px; }
+
+/* SVG diagram vocabulary */
+.d text { font: 14px var(--mono); fill: var(--ink); }
+.d text.s { font-size: 12px; fill: var(--ink-2); }
+.d text.h { font-weight: 600; font-size: 15px; }
+.d .box { fill: var(--d-fill); stroke: var(--d-line); stroke-width: 1.5; }
+.d .human { fill: var(--d-human); stroke: var(--human); }
+.d .agent { fill: var(--d-agent); stroke: var(--agent); }
+.d .guard { fill: var(--d-guard); stroke: var(--guard); }
+.d .free { fill: var(--d-free); stroke: var(--free); }
+.d .file { fill: var(--d-file); stroke: var(--d-line); stroke-dasharray: 4 3; }
+.d .ln { fill: none; stroke: var(--d-line); stroke-width: 1.6; marker-end: url(#ah); }
+.d .ln.no-head { marker-end: none; }
+.d .ln.red { stroke: var(--guard); marker-end: url(#ahr); }
+.d .ln.green { stroke: var(--free); marker-end: url(#ahg); }
+.d .ln.dash { stroke-dasharray: 5 4; }
+.d text.red { fill: var(--guard); } .d text.green { fill: var(--free); } .d text.amber { fill: var(--human); } .d text.blue { fill: var(--agent); }
+.ah { fill: var(--d-line); } .ahr { fill: var(--guard); } .ahg { fill: var(--free); }
+.key { display: flex; flex-wrap: wrap; gap: 14px; font: 12px var(--mono); color: var(--ink-2); margin-top: 10px; }
+.key span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; border: 1.5px solid; }
+.key .k-h::before { background: var(--d-human); border-color: var(--human); } .key .k-a::before { background: var(--d-agent); border-color: var(--agent); }
+.key .k-g::before { background: var(--d-guard); border-color: var(--guard); } .key .k-f::before { background: var(--d-free); border-color: var(--free); }
+.key .k-d::before { background: var(--d-file); border-style: dashed; border-color: var(--d-line); }
+
+.screen-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.screen-head .scr { font-size: 15px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; max-width: 1060px; }
+.theme { position: fixed; right: 14px; top: 12px; font: 12px var(--mono); background: var(--sheet); color: var(--ink-2); border: 1px solid var(--rule);
+  padding: 4px 8px; border-radius: 3px; cursor: pointer; }
+
+/* motion: an amber outline glides through each diagram's steps (SVG animate). Off with the Motion button, by
+   default when the system asks for reduced motion, and paused while a diagram is off screen (script at the end). */
+.d .hl { fill: none; stroke: var(--amber); stroke-width: 3; }
+.d .anim text { font-size: 13px; fill: var(--amber-ink); }
+:root[data-motion="off"] .d .anim { display: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="on"]) .d .anim { display: none; } }
+.theme.motion { right: 122px; }
+
+@media (max-width: 900px) {
+  .wrap { grid-template-columns: 1fr; }
+  nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--rule); padding: 18px 16px; }
+  nav.toc ol ol { display: none; }
+  main { padding: 24px 16px 80px; }
+  h1 { font-size: 30px; } h2 { font-size: 22px; }
+  .two { grid-template-columns: 1fr; }
+  .rung { grid-template-columns: 110px 1fr; }
+  .pin { width: 18px; height: 18px; font-size: 10px; line-height: 18px; }
+}
+@media print { nav.toc, .theme, .d .anim { display: none; } .wrap { display: block; } main { padding: 0; } section { break-inside: auto; } figure { break-inside: avoid; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ahr" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ahg" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+</svg>
+<button class="theme" id="theme" type="button" title="Switch between light and dark">Light / dark</button>
+<button class="theme motion" id="motion" type="button" title="Turn the diagram animations on or off" aria-pressed="true">Motion: on</button>
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <div class="brand">HUNT</div>
+  <ol>
+    <li><a href="#what">What HUNT is</a></li>
+    <li><a href="#install">Install and launch</a></li>
+    <li><a href="#window">The window</a>
+      <ol><li><a href="#keys">Keys</a></li><li><a href="#cmdline">Command line</a></li><li><a href="#feed">Staying current</a></li></ol></li>
+    <li><a href="#concepts">Core ideas</a>
+      <ol><li><a href="#sessions">Sessions</a></li><li><a href="#tiers">Tiers</a></li><li><a href="#scope">Scope</a></li><li><a href="#stop">STOP</a></li>
+      <li><a href="#approvals">Approvals</a></li><li><a href="#helm">HELM</a></li><li><a href="#req">req</a></li></ol></li>
+    <li><a href="#walk">A program from start to finish</a></li>
+    <li><a href="#screens">Every screen</a>
+      <ol><li><a href="#s-home">HOME</a></li><li><a href="#s-new">NEW</a></li><li><a href="#s-scop">SCOP</a></li><li><a href="#s-recn">RECN</a></li>
+      <li><a href="#s-surf">SURF</a></li><li><a href="#s-urls">URLS</a></li><li><a href="#s-hunt">HUNT</a></li><li><a href="#s-hitl">HITL</a></li>
+      <li><a href="#s-find">FIND</a></li><li><a href="#s-agnt">AGNT</a></li><li><a href="#s-req">REQ</a></li><li><a href="#s-helm">HELM</a></li>
+      <li><a href="#s-prxy">PRXY</a></li><li><a href="#s-logs">LOGS</a></li><li><a href="#s-jrnl">JRNL</a></li><li><a href="#s-paint">PAINT</a></li></ol></li>
+    <li><a href="#pipes">Pipelines</a>
+      <ol><li><a href="#p-recon">Recon</a></li><li><a href="#p-history">History</a></li><li><a href="#p-waf">WAF</a></li><li><a href="#p-monitor">Schedule</a></li></ol></li>
+    <li><a href="#agents">Claude agents</a></li>
+    <li><a href="#findings">Findings</a></li>
+    <li><a href="#proxies">Proxies and OOB</a></li>
+    <li><a href="#files">Where files live</a></li>
+    <li><a href="#safety">Safety model</a></li>
+    <li><a href="#trouble">When something goes wrong</a></li>
+    <li><a href="#cheat">Command reference</a></li>
+    <li><a href="#glossary">Glossary</a></li>
+  </ol>
+</nav>
+<main>
+<header>
+  <h1>HUNT manual</h1>
+  <p class="lead">How to run bug bounty programs with HUNT: the window, the workspace behind it, the free pipelines, the Claude agents, and the guardrails between all of them and the target.</p>
+  <p class="meta">Written 2026-11-28 for the workspace at ~/Desktop/Tools. The screenshots come from a demo workspace with a made-up program called acme, so every host, finding and request in them is fake.</p>
+  <div class="note"><b>How to read it.</b> Chapters 1 to 5 are the course: read them once, in order (about 40 minutes). They explain how the pieces fit and walk one program from the first click to a submitted report. Chapters 6 to 12 are the reference: every screen, pipeline, agent and folder. Chapter 13 is for when something breaks, and chapter 14 lists every command. In the diagrams, an amber outline moves through the steps in the order they happen; <b>Motion</b> at the top right turns that off (it starts off when your system asks for reduced motion).</div>
+</header>
+
+<section id="what">
+<h2><span class="num">1</span>What HUNT is</h2>
+<p>HUNT is a bug bounty cockpit made of three layers. Knowing which layer does what is the key to everything else in this manual.</p>
+<ul>
+  <li><b>The workspace</b> (<code>~/Desktop/Tools</code>) is a set of folders and plain files: the program's rules and scope, the recon results, the approval requests, the findings, the logs. <b>Files are the single source of truth.</b> HUNT, Claude Code, cron and your text editor all read and write the same files, so they always agree.</li>
+  <li><b>The engines</b> do the work. The <b>free pipelines</b> are shell scripts in <code>30-automation/pipelines/</code>: recon, mapping, history diffs, WAF analysis, safe scans. They cost no tokens. The <b>Claude agents</b> (recon, mapper, scanner, hunter, validator, reporter, monitor) read the pipelines' results and reason about them. They cost tokens and run <b>only when you ask</b>.</li>
+  <li><b>The HUNT window</b> shows those files as screens, starts the whitelisted jobs, and is where you make the decisions that only a human may make: approving risky actions, editing scope, confirming findings.</li>
+</ul>
+<p>Between the engines and any target sits a set of guardrails that nothing can skip: the kill switch (<code>00-hitl/STOP</code>), the scope check, and <code>req</code>, the one requester that every HTTP request from an agent or a pipeline goes through.</p>
+
+<figure class="diagram" id="fig-d1">
+<svg class="d" viewBox="0 0 1000 452" role="img" aria-labelledby="d1t">
+  <title id="d1t">How the parts fit: you, the workspace files, the engines, the guardrails and the target</title>
+  <path class="ln" d="M155,44 V18 H845 V44"/>
+  <text x="500" y="13" text-anchor="middle" class="s">RUN a pipeline, launch an agent (only when you ask)</text>
+  <rect class="box human" x="20" y="44" width="270" height="206" rx="6"/>
+  <text x="38" y="72" class="h">You</text>
+  <text x="38" y="100">HUNT window</text>
+  <text x="38" y="124">your editor</text>
+  <text x="38" y="148">Claude Code in Tools/</text>
+  <text x="38" y="172">Burp and your browser</text>
+  <text x="38" y="214" class="s">the only one who approves,</text>
+  <text x="38" y="232" class="s">edits scope, confirms findings</text>
+
+  <rect class="box file" x="365" y="44" width="270" height="206" rx="6"/>
+  <text x="383" y="72" class="h">Workspace files</text>
+  <text x="383" y="100">program.md + scope/</text>
+  <text x="383" y="124">00-hitl/ requests + STOP</text>
+  <text x="383" y="148">HELM.md (steering)</text>
+  <text x="383" y="172">recon/ scans/ findings/</text>
+  <text x="383" y="196">logs/ notes/</text>
+  <text x="383" y="232" class="s">the single source of truth</text>
+
+  <rect class="box" x="710" y="44" width="270" height="206" rx="6"/>
+  <text x="728" y="72" class="h">Engines</text>
+  <rect class="box free" x="726" y="86" width="238" height="70" rx="4"/>
+  <text x="740" y="112">free pipelines</text>
+  <text x="740" y="136" class="s">bash, 0 tokens, RECN screen</text>
+  <rect class="box agent" x="726" y="166" width="238" height="70" rx="4"/>
+  <text x="740" y="192">Claude agents</text>
+  <text x="740" y="216" class="s">tokens, AGNT screen</text>
+
+  <path class="ln" d="M290,108 H361"/>
+  <text x="327" y="98" text-anchor="middle" class="s">decide</text>
+  <path class="ln" d="M365,188 H294"/>
+  <text x="327" y="206" text-anchor="middle" class="s">read</text>
+  <path class="ln" d="M710,126 H639"/>
+  <text x="673" y="116" text-anchor="middle" class="s">write</text>
+  <path class="ln" d="M635,206 H706"/>
+  <text x="673" y="224" text-anchor="middle" class="s">obey</text>
+
+  <rect class="box guard" x="365" y="300" width="615" height="76" rx="6"/>
+  <text x="383" y="326" class="h">Guardrails</text>
+  <text x="383" y="350" class="s">STOP file, scope-check on every host and every redirect,</text>
+  <text x="383" y="368" class="s">req (rate, headers, Chrome fingerprint, blocks), action log</text>
+  <path class="ln red" d="M845,250 V296"/>
+  <text x="855" y="280" class="s">every packet</text>
+  <path class="ln" d="M155,250 V332 H361"/>
+  <text x="165" y="322" class="s">REQ screen</text>
+
+  <rect class="box" x="710" y="404" width="270" height="40" rx="6"/>
+  <text x="728" y="429">target (in-scope hosts only)</text>
+  <path class="ln red" d="M845,376 V400"/>
+  <g class="anim" aria-hidden="true"><rect class="hl" rx="8" x="15" y="39" width="280" height="216" opacity="0">
+    <animate attributeName="x" values="15;15;705;705;360;360;705;705;705;15;15" keyTimes="0.0000;0.1652;0.2224;0.3875;0.4447;0.6480;0.7052;0.8831;0.9339;0.9365;1.0000" dur="7.87s" repeatCount="indefinite"/>
+    <animate attributeName="y" values="39;39;39;39;295;295;399;399;399;39;39" keyTimes="0.0000;0.1652;0.2224;0.3875;0.4447;0.6480;0.7052;0.8831;0.9339;0.9365;1.0000" dur="7.87s" repeatCount="indefinite"/>
+    <animate attributeName="width" values="280;280;280;280;625;625;280;280;280;280;280" keyTimes="0.0000;0.1652;0.2224;0.3875;0.4447;0.6480;0.7052;0.8831;0.9339;0.9365;1.0000" dur="7.87s" repeatCount="indefinite"/>
+    <animate attributeName="height" values="216;216;216;216;86;86;50;50;50;216;216" keyTimes="0.0000;0.1652;0.2224;0.3875;0.4447;0.6480;0.7052;0.8831;0.9339;0.9365;1.0000" dur="7.87s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.0381;0.8831;0.9339;1" dur="7.87s" repeatCount="indefinite"/>
+  </rect></g>
+</svg>
+<div class="key"><span class="k-h">you</span><span class="k-d">files</span><span class="k-f">free pipelines</span><span class="k-a">agents (tokens)</span><span class="k-g">guardrails</span></div>
+<figcaption>Figure 1. You decide, the engines do the work, and every packet to a target passes the guardrails. The arrows between you and the engines are only ever started by you.</figcaption>
+</figure>
+
+<h3>The three rules that hold it together</h3>
+<ol class="steps">
+  <li><b>You decide, agents propose.</b> Agents and pipelines never approve their own risky actions, never move a finding to <code>validated/</code>, never edit scope, HELM or <code>program.md</code>, and never submit or contact a program. When they need something, they write a request in <code>00-hitl/pending/</code> and wait.</li>
+  <li><b>Free before paid.</b> The pipelines cost nothing and write a short <code>SUMMARY.md</code>. Agents read that summary instead of raw recon files, and run only when you launch them (from AGNT, or by asking Claude Code in plain words such as "run mapper on acme").</li>
+  <li><b>Nothing reaches a target unchecked.</b> Every host is checked against the scope files, out-of-scope always wins, and while <code>00-hitl/STOP</code> exists every agent, pipeline and <code>req</code> call halts.</li>
+</ol>
+<p>The full rules for agents are in <code>AGENTS.md</code> and the folder map in <code>MAP.md</code>. This manual explains them for you, the human.</p>
+</section>
+
+<section id="install">
+<h2><span class="num">2</span>Install and launch</h2>
+<h3>One-time setup</h3>
+<ol class="steps">
+  <li><b>Put the tools on your PATH.</b> Every tool and the <code>hunt</code> command live in <code>10-tools/bin/</code>:
+<pre><code>echo 'export PATH="$HOME/Desktop/Tools/10-tools/bin:$PATH"' &gt;&gt; ~/.zshrc
+exec zsh</code></pre></li>
+  <li><b>Fill in the API keys</b> in <code>.secrets/api-keys.env</code> (one <code>NAME=value</code> per line). Every pipeline loads this file into its environment. <code>GITHUB_TOKEN</code> enables github-subdomains in passive recon. <code>SHODAN_API_KEY</code> is optional: with it, the origin finder also searches Shodan for the site's favicon and certificate. Agents only ever load these into environment variables, never print them.</li>
+  <li><b>The window needs Rust and WebKit once.</b> Rust lives in <code>~/.cargo/bin</code>. The system libraries:
+<pre><code>sudo apt install libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libxdo-dev</code></pre>
+If the window can't be built, <code>hunt</code> says why and starts the older browser version instead.</li>
+  <li><b>Claude Code</b> must be installed for the agents (the <code>claude</code> command). If it lives somewhere unusual, set <code>claude_bin</code> in <code>80-terminal/config.json</code>.</li>
+</ol>
+
+<h3>Starting HUNT</h3>
+<div class="tbl"><table>
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>hunt</code></td><td class="wrap1">Opens the HUNT window. It rebuilds the screens or the binary first if their code changed, then runs detached, so you can close the terminal. Its log is <code>80-terminal/.run/hunt-window.log</code>.</td></tr>
+<tr><td><code>hunt --fg</code></td><td class="wrap1">The same window, attached to the terminal, with its output shown there. Use it when something misbehaves.</td></tr>
+<tr><td><code>hunt --build</code></td><td class="wrap1">Only rebuilds the window, without opening it.</td></tr>
+<tr><td><code>hunt --old</code></td><td class="wrap1">The previous version: a Python server on <code>http://127.0.0.1:7777</code>, opened in your browser. Add <code>--no-open</code> to skip opening the browser, or <code>--dev</code> for hot reload while editing the screens.</td></tr>
+</tbody></table></div>
+<p>Only one HUNT runs at a time: the window or the browser version, never both. A second <code>hunt</code> says HUNT is already open and exits.</p>
+<div class="note"><b>Closing the window.</b> If a job or a proxy that HUNT started is still running, HUNT asks first. <b>Stop and close</b> stops them the same way STOP does (a polite signal, then a forced kill after 5 seconds). <b>Cancel</b> keeps everything running. Proxies you started outside HUNT are never touched.</div>
+</section>
+
+<section id="window">
+<h2><span class="num">3</span>The window</h2>
+<p>HUNT looks like a trading terminal on purpose: dense, keyboard first, everything at a glance. The window has five fixed bands, plus up to four panes in the middle that can each show any screen.</p>
+<figure class="shot">
+  <div class="annot">
+    <img src="img/overview.png" alt="The HUNT window with four panes: HOME, RECN, SURF and HITL" width="1600" height="950">
+    <span class="pin" style="left:22%;top:1.4%">1</span>
+    <span class="pin" style="left:96.4%;top:1.4%">2</span>
+    <span class="pin" style="left:44%;top:3.8%">3</span>
+    <span class="pin" style="left:23.5%;top:6.3%">4</span>
+    <span class="pin" style="left:95.2%;top:6.3%">5</span>
+    <span class="pin" style="left:8.5%;top:8.9%">6</span>
+    <span class="pin" style="left:46%;top:23%">7</span>
+    <span class="pin" style="left:40%;top:98.6%">8</span>
+  </div>
+  <figcaption>Figure 2. The window in its four-pane layout. The numbers match the list below.</figcaption>
+</figure>
+<ol class="legend">
+  <li><b>Status bar.</b> From left to right: the open <b>Session</b>; <b>Waiting on you</b>, the number of requests in <code>00-hitl/pending/</code> (red when above zero); <b>Blocks</b>, anti-bot blocks recorded by <code>req</code>; <b>HELM</b>, which says <i>empty</i>, <i>steering</i> or how many approval lines are active (click it to open HELM); <b>Proxies</b>, how many helper proxies are up (click for PRXY); <b>Running</b>, the jobs running right now; then the clock.</li>
+  <li><b>STOP.</b> The kill switch. One click creates <code>00-hitl/STOP</code> and kills every running job. The button then reads <i>STOP is on: release</i>; releasing asks for confirmation. See <a href="#stop">STOP</a>.</li>
+  <li><b>Event tape.</b> A scrolling feed of what happened: new hosts or endpoints, anti-bot blocks, requests waiting on you, new candidates, finished or failed runs, HELM and proxy changes. Click an item to jump to the screen that explains it (a block opens LOGS, a waiting request opens HITL, a new candidate opens FIND) and to switch to that session. Hover the tape to pause it. It moves in small steps, 20 a second, which keeps the window light; when your system asks for reduced motion it stands still and you scroll it instead.</li>
+  <li><b>Function keys.</b> One button per screen. The left group works without a session (HOME, HITL, HELM, PRXY, NEW); the right group needs one. Screens without a key (PRXY, NEW, LOGS, JRNL) open by typing their code in the command line or clicking the button.</li>
+  <li><b>Layout.</b> One, two or four panes. HUNT remembers the layout and which screen sits in which pane, separately for each session.</li>
+  <li><b>Pane header.</b> The pane number, a drop-down to put any screen in this pane, the screen's title and, for session screens, the session it shows. The focused pane has a blue header: function keys and screen commands always act on it.</li>
+  <li><b>Pane body.</b> The screen itself. Each screen is explained in <a href="#screens">chapter 6</a>.</li>
+  <li><b>Command line.</b> The prompt shows the session (here ACME). Type a command and press <kbd>Enter</kbd> or click <b>&lt;GO&gt;</b>. Answers and errors appear at the right end of this line.</li>
+</ol>
+
+<h3 id="keys">Keys</h3>
+<div class="tbl"><table>
+<thead><tr><th>Key</th><th>Does</th></tr></thead>
+<tbody>
+<tr><td><kbd class="f">F1</kbd> <kbd class="f">F2</kbd> <kbd class="f">F3</kbd></td><td>HOME, SCOP (scope), RECN (pipelines)</td></tr>
+<tr><td><kbd class="f">F4</kbd> <kbd class="f">F5</kbd> <kbd class="f">F6</kbd></td><td>SURF (live hosts), URLS (URLs, JS endpoints, parameters), HUNT (your ranked hunt list)</td></tr>
+<tr><td><kbd class="f">F7</kbd> <kbd class="f">F8</kbd> <kbd class="f">F9</kbd></td><td>HITL (approvals), FIND (findings), AGNT (Claude agents)</td></tr>
+<tr><td><kbd class="f">F10</kbd> <kbd class="f">F11</kbd> <kbd class="f">F12</kbd></td><td>REQ (send one request), PAINT (sketch board), HELM (steering)</td></tr>
+<tr><td><kbd>Alt</kbd>+<kbd>1</kbd> to <kbd>4</kbd></td><td>Focus pane 1 to 4</td></tr>
+<tr><td><kbd>/</kbd></td><td>Jump to the command line (when you aren't typing in a field)</td></tr>
+<tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Tab</kbd> <kbd>Esc</kbd></td><td>In the command line: choose a suggestion, complete it, close the suggestions</td></tr>
+<tr><td><kbd>A</kbd> <kbd>R</kbd></td><td>In HITL, in the focused pane: approve or reject the selected request (both still ask for confirmation)</td></tr>
+<tr><td><kbd>P</kbd> <kbd>E</kbd> <kbd>1</kbd>–<kbd>6</kbd> <kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>In PAINT: pen, eraser, colors, undo</td></tr>
+</tbody></table></div>
+
+<h3 id="cmdline">The command line</h3>
+<p>Commands are case-insensitive. As you type, up to eight matching commands appear above the line; <kbd>Tab</kbd> completes the highlighted one.</p>
+<div class="tbl"><table>
+<thead><tr><th>Type</th><th>What happens</th></tr></thead>
+<tbody>
+<tr><td><code>SURF</code></td><td class="wrap1">Opens that screen (any code: HOME, SCOP, RECN, SURF, URLS, HUNT, HITL, FIND, AGNT, REQ, PAINT, HELM, PRXY, LOGS, JRNL, NEW) in the focused pane.</td></tr>
+<tr><td><code>acme</code></td><td class="wrap1">Switches to the session called acme and shows HOME. Switching starts (or continues) a sitting.</td></tr>
+<tr><td><code>acme HITL</code></td><td class="wrap1">Switches to acme and opens HITL.</td></tr>
+<tr><td><code>RUN map</code></td><td class="wrap1">Starts a pipeline for the current session and shows RECN. Flags follow the name: <code>RUN recon-active --permute</code>, <code>RUN bypass-403 --helm</code>, <code>RUN monitor --dns --js</code>. Only the flags each pipeline accepts are allowed. Unlike the RECN screen, the command line doesn't ask before <code>--permute</code>.</td></tr>
+<tr><td><code>STOP</code></td><td class="wrap1">Turns the kill switch on. Typed again, it offers to release it.</td></tr>
+<tr><td><code>LAYOUT 1</code>, <code>2</code>, <code>4</code></td><td class="wrap1">Changes the number of panes.</td></tr>
+<tr><td><code>1</code> to <code>4</code></td><td class="wrap1">Focuses that pane, switching to a layout that shows it if needed.</td></tr>
+<tr><td><code>CLOSE</code></td><td class="wrap1">Ends the current sitting and writes its journal entry (see <a href="#sessions">sessions</a>).</td></tr>
+<tr><td><code>HELP</code> or <code>?</code></td><td class="wrap1">Shows the command summary at the end of the line.</td></tr>
+</tbody></table></div>
+<div class="tip"><b>A fast habit.</b> Keep four panes: HOME top left (what to do next), RECN top right (what's running), SURF bottom left, HITL bottom right. The tape and the status bar tell you when to look at the others.</div>
+
+<h3 id="feed">How the window stays current</h3>
+<p>The screens never read files on their own schedule. Every 2 seconds the window's core takes a fingerprint of the folders that matter (each file's name, size and modification time), compares it with the previous one, and tells the screens which <b>areas</b> changed. A screen reloads only when an area it shows has changed. So a file you save in your editor, a request an agent files or a host a pipeline finds appears within about 2 seconds, and a pipeline that writes its log every second doesn't make every screen reload.</p>
+<figure class="diagram" id="fig-feed">
+<svg class="d" viewBox="0 0 1000 300" role="img" aria-labelledby="dft">
+  <title id="dft">The change feed: files grouped by area, a fingerprint every 2 seconds, and the screens each area reloads</title>
+  <text x="20" y="20" class="s">files, by area</text>
+  <text x="350" y="20" class="s">every 2 seconds</text>
+  <text x="670" y="20" class="s">screens that reload</text>
+  <rect class="box file" x="20" y="34" width="250" height="36" rx="4"/><text x="34" y="57">recon/</text><text x="102" y="57" class="s">hosts, lists, JS</text>
+  <rect class="box file" x="20" y="80" width="250" height="36" rx="4"/><text x="34" y="103">logs/</text><text x="94" y="103" class="s">pipeline output</text>
+  <rect class="box file" x="20" y="126" width="250" height="36" rx="4"/><text x="34" y="149">findings/ reports/</text>
+  <rect class="box file" x="20" y="172" width="250" height="36" rx="4"/><text x="34" y="195">notes/ scope/</text><text x="156" y="195" class="s">+ root files</text>
+  <rect class="box file" x="20" y="218" width="250" height="36" rx="4"/><text x="34" y="241">00-hitl/ HELM</text><text x="156" y="241" class="s">STOP, jobs</text>
+  <path class="ln no-head" d="M270,52 C310,52 310,128 350,138"/>
+  <path class="ln no-head" d="M270,98 C305,98 315,134 350,141"/>
+  <path class="ln no-head" d="M270,144 H350"/>
+  <path class="ln no-head" d="M270,190 C305,190 315,154 350,147"/>
+  <path class="ln no-head" d="M270,236 C310,236 310,160 350,150"/>
+  <rect class="box free" x="350" y="104" width="240" height="80" rx="5"/>
+  <text x="366" y="130" class="h">change feed</text><text x="366" y="152" class="s">fingerprint: name, size,</text><text x="366" y="170" class="s">time; which areas changed</text>
+  <path class="ln" d="M590,138 C630,128 630,52 666,52"/>
+  <path class="ln" d="M590,141 C625,134 635,98 666,98"/>
+  <path class="ln" d="M590,144 H666"/>
+  <path class="ln" d="M590,147 C625,154 635,190 666,190"/>
+  <path class="ln" d="M590,150 C630,160 630,236 666,236"/>
+  <rect class="box" x="670" y="34" width="310" height="36" rx="4"/><text x="684" y="57">SURF  URLS  HOME  tape</text>
+  <rect class="box" x="670" y="80" width="310" height="36" rx="4"/><text x="684" y="103">LOGS  RECN's job list</text>
+  <rect class="box" x="670" y="126" width="310" height="36" rx="4"/><text x="684" y="149">FIND  AGNT  HOME  tape</text>
+  <rect class="box" x="670" y="172" width="310" height="36" rx="4"/><text x="684" y="195">JRNL  HUNT  SCOP  RECN</text>
+  <rect class="box" x="670" y="218" width="310" height="36" rx="4"/><text x="684" y="241">HITL  HELM  status bar</text>
+  <g class="anim" aria-hidden="true">
+    <text x="20" y="288" opacity="0">A pipeline appends to logs/ every second: only LOGS and RECN's job list reload.<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.020;0.050;0.450;0.480;1" dur="10s" repeatCount="indefinite"/></text>
+    <rect class="hl" rx="7" x="16" y="76" width="258" height="44" opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.030;0.055;0.145;0.170;1" dur="10s" repeatCount="indefinite"/></rect>
+    <rect class="hl" rx="7" x="346" y="100" width="248" height="88" opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.140;0.165;0.245;0.270;1" dur="10s" repeatCount="indefinite"/></rect>
+    <rect class="hl" rx="7" x="666" y="76" width="318" height="44" opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.240;0.265;0.435;0.460;1" dur="10s" repeatCount="indefinite"/></rect>
+    <text x="20" y="288" opacity="0">httpx found a new live host in recon/: SURF, URLS, HOME and the tape reload.<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.520;0.550;0.950;0.980;1" dur="10s" repeatCount="indefinite"/></text>
+    <rect class="hl" rx="7" x="16" y="30" width="258" height="44" opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.530;0.555;0.645;0.670;1" dur="10s" repeatCount="indefinite"/></rect>
+    <rect class="hl" rx="7" x="346" y="100" width="248" height="88" opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.640;0.665;0.745;0.770;1" dur="10s" repeatCount="indefinite"/></rect>
+    <rect class="hl" rx="7" x="666" y="30" width="318" height="44" opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.740;0.765;0.935;0.960;1" dur="10s" repeatCount="indefinite"/></rect>
+  </g>
+</svg>
+<figcaption>Figure 3. The change feed. A screen reloads only when an area it reads changed. The outline plays two cases: a pipeline appending to its log (only LOGS and RECN's job list reload), then a new live host in <code>recon/</code> (SURF, URLS, HOME and the tape reload).</figcaption>
+</figure>
+<div class="tbl"><table>
+<thead><tr><th>Area</th><th>What it watches</th><th>What reloads when it changes</th></tr></thead>
+<tbody>
+<tr><td>recon</td><td class="wrap1"><code>recon/http</code>, <code>subdomains</code>, <code>js</code>, <code>dns</code>, <code>urls</code>, <code>params</code>, <code>waf</code></td><td class="wrap1">SURF, URLS, HOME, the tape</td></tr>
+<tr><td>scans</td><td class="wrap1"><code>scans/</code></td><td class="wrap1">SURF's nuclei tab, HOME</td></tr>
+<tr><td>find</td><td class="wrap1"><code>findings/</code> and <code>reports/</code> (every FIND column)</td><td class="wrap1">FIND, AGNT, HOME, the tape</td></tr>
+<tr><td>notes</td><td class="wrap1"><code>notes/</code> (journal, hunt list, sketches)</td><td class="wrap1">JRNL, HUNT, AGNT, HOME</td></tr>
+<tr><td>scope</td><td class="wrap1"><code>scope/</code></td><td class="wrap1">SCOP, HOME</td></tr>
+<tr><td>session files</td><td class="wrap1">files at the session's root: <code>program.md</code>, <code>SUMMARY.md</code>, <code>HELM.md</code>, <code>session.json</code></td><td class="wrap1">RECN's summary, SCOP, AGNT, HELM, HOME, the tape</td></tr>
+<tr><td>runs</td><td class="wrap1"><code>logs/blocks.jsonl</code>, <code>logs/terminal-jobs.jsonl</code>, the pipelines' <code>logs/summary_*.md</code></td><td class="wrap1">SURF (blocked hosts), RECN's job list, HOME, the tape</td></tr>
+<tr><td>logs</td><td class="wrap1">all of <code>logs/</code>, pipeline output included</td><td class="wrap1">LOGS, RECN's job list</td></tr>
+<tr><td>global</td><td class="wrap1"><code>00-hitl/</code>, STOP, the global HELM, the list of sessions, running jobs</td><td class="wrap1">HITL, HELM, the status bar, HOME, the tape</td></tr>
+<tr><td>proxies</td><td class="wrap1">each proxy's process, port and log</td><td class="wrap1">PRXY, the status bar</td></tr>
+</tbody></table></div>
+<p>Two more things keep the window quick on a big program. The heavy screens (SURF's hosts, read from every <code>httpx_*.jsonl</code> run, the nuclei hits and the long lists in URLS) are computed once and kept until one of their files changes: on a test program with 4,000 live hosts and 500,000 URLs, SURF takes about half a second after a change and about 10 ms otherwise. And the window draws without GPU compositing (see <a href="#trouble">chapter 13</a> if you want it back), so the only thing that moves, the tape, costs little CPU.</p>
+<p>A file in a folder no area watches (<code>evidence/</code>, <code>wordlists/</code>, <code>recon/ports/</code>…) shows up the next time its screen is opened.</p>
+
+</section>
+
+<section id="concepts">
+<h2><span class="num">4</span>Core ideas</h2>
+<p>Seven ideas explain almost everything HUNT does. Each one is a file or a folder you can open yourself.</p>
+
+<h3 id="sessions">Sessions and sittings</h3>
+<p>A <b>session</b> is one bug bounty program. It's a folder in <code>~/Desktop/Hunts/&lt;name&gt;/</code> holding that program's rules, scope, recon, findings, reports, notes and logs. <code>50-targets/&lt;name&gt;</code> is a symbolic link to it, so every script that expects <code>50-targets/</code> keeps working. You create sessions with the <a href="#s-new">NEW</a> wizard. To keep them somewhere else, start HUNT with <code>HUNTS_DIR=/other/path</code>.</p>
+<p>A <b>sitting</b> is one stretch of work on a session. Selecting a session (on HOME, or by typing its name) opens a sitting. <b>CLOSE</b> (or <i>Close sitting</i> in JRNL) ends it and writes a journal entry with how long it lasted, the commands sent to the target, and the approvals and finding moves you made in HUNT. Sittings are recorded in the session's <code>session.json</code>, which only HUNT writes.</p>
+<p>Older programs created before the Hunts folder existed show a <b>Move to Hunts</b> button on HOME. It moves the folder and leaves the link behind.</p>
+
+<h3 id="tiers">Tiers: how risky an action is</h3>
+<p>Every action has a tier. The tier decides who may do it and whether it needs your approval. When an action could be read as two tiers, it counts as the higher one.</p>
+<div class="ladder">
+  <div class="rung" style="color:var(--free)"><div>T0<small>autonomous</small></div><div style="color:var(--ink)">No packets to the target. Reading and parsing files, passive sources (subfinder passive, crt.sh, gau and the Wayback Machine, GitHub search), static analysis of downloaded JavaScript or apps, writing notes.</div></div>
+  <div class="rung" style="color:var(--free)"><div>T1<small>with guardrails</small></div><div style="color:var(--ink)">Light, in-scope, rate-limited traffic: DNS resolution, httpx probing, screenshots, crawling, top-1000 ports, fingerprinting, nuclei with the safe tags. Default limits: 5 requests per second per target, one scan at a time.</div></div>
+  <div class="rung" style="color:var(--human)"><div>T2<small>needs approval</small></div><div style="color:var(--ink)">Noisy or intrusive, or anything with an attack payload: content and parameter brute force, full nuclei, full port ranges, injection payloads, sqlmap, dalfox, commix, IDOR and auth tests with test accounts, 403 bypass tests, installing tools.</div></div>
+  <div class="rung" style="color:var(--agent)"><div>T3<small>you only</small></div><div style="color:var(--ink)">Submitting reports, contacting the program or its support, claiming a subdomain takeover, reading or extracting real users' data, anything involving money or real identities.</div></div>
+  <div class="rung" style="color:var(--guard)"><div>Forbidden<small>nobody</small></div><div style="color:var(--ink)">Denial of service and stress tests, social engineering and phishing, physical attacks, testing out-of-scope assets, pivoting into internal networks, keeping access.</div></div>
+</div>
+<p>Each program can make this stricter in its <code>program.md</code>: <b>Max autonomous tier: T0</b> means passive only for that program. Rate limits, required headers and banned tests in <code>program.md</code> override the defaults, but only in the stricter direction.</p>
+
+<h3 id="scope">Scope</h3>
+<p>Scope lives in two files that only you edit: <code>scope/in-scope.txt</code> and <code>scope/out-of-scope.txt</code>. Anything not listed is out of scope (default deny), and when an entry matches both files, <b>out of scope wins</b>. One entry per line; <code>#</code> starts a comment.</p>
+<div class="tbl"><table>
+<thead><tr><th>Entry</th><th>Matches</th></tr></thead>
+<tbody>
+<tr><td><code>example.com</code></td><td>exactly that host</td></tr>
+<tr><td><code>*.example.com</code></td><td>every subdomain, but <b>not</b> example.com itself (list it separately)</td></tr>
+<tr><td><code>api-*.example.com</code></td><td>shell-style wildcard</td></tr>
+<tr><td><code>192.0.2.10</code></td><td>one IP address</td></tr>
+<tr><td><code>198.51.100.0/24</code></td><td>a CIDR range (pipelines don't expand ranges into host lists; the origin finder's certificate sweep is the one exception)</td></tr>
+<tr><td><code>https://x.example.com/path</code></td><td>reduced to its host, x.example.com</td></tr>
+</tbody></table></div>
+<p>Only hosts are checked. Limits on paths ("only <code>/api/v2/*</code>") belong in <code>program.md</code> and are your job to respect. Check anything with the tester on <a href="#s-scop">SCOP</a>, or in a shell:</p>
+<pre><code>30-automation/scripts/scope-check.py acme app.acme.com https://x.acme.com/login 10.0.0.5
+cat hosts.txt | 30-automation/scripts/scope-check.py acme -      <span class="c"># keeps only in-scope lines</span></code></pre>
+<p>Exit codes: <code>0</code> all in scope, <code>1</code> something out of scope, <code>2</code> usage or scope-file error, <code>3</code> STOP exists.</p>
+
+<h3 id="stop">STOP, the kill switch</h3>
+<p>STOP is a file: <code>00-hitl/STOP</code>. The STOP button creates it, and so does <code>touch 00-hitl/STOP</code> in a shell. While it exists:</p>
+<div class="two">
+<div><h4>Halts</h4><ul>
+<li>every running HUNT job: the whole process tree gets a polite signal, then a forced kill after 5 seconds</li>
+<li>pipelines, at their next step (they check before each one)</li>
+<li><code>req</code> and <code>scope-check.py</code> (exit 3, nothing sent)</li>
+<li>agents' active work (they may still read files and write notes)</li>
+<li>scheduled runs from cron</li>
+<li>every HELM approval line</li>
+<li>starting anything new: RECN's Run buttons and AGNT's launch are disabled</li>
+</ul></div>
+<div><h4>Keeps running</h4><ul>
+<li>the HUNT window itself</li>
+<li>helper proxies such as the ja4 impersonator and interactsh, so your own Burp traffic keeps flowing</li>
+<li>Burp and your browser</li>
+</ul></div>
+</div>
+<figure class="shot" style="max-width:1060px"><img src="img/stop-bar.png" alt="Status bar with the STOP button reading STOP is on: release" width="1600" height="100"><figcaption>Figure 4. With STOP on, the button turns red and reads "STOP is on: release". Releasing asks for confirmation; <code>rm 00-hitl/STOP</code> does the same from a shell.</figcaption></figure>
+
+<h3 id="approvals">Approvals: how a T2 action gets allowed</h3>
+<p>A T2 action runs only when one of three things covers it, checked in this order after the hard rules:</p>
+<ol>
+<li><b>A standing approval in <code>program.md</code></b>: the boxes you ticked in the wizard's Autonomy step (content fuzzing, parameter brute force, full nuclei, full port range, test-account testing on named features). They apply to the whole program, within its rate limit.</li>
+<li><b>A HELM approval line</b> that names the action and the host (see <a href="#helm">HELM</a>).</li>
+<li><b>An unexpired file in <code>00-hitl/approved/</code></b> for this target, covering exactly that command, those hosts and that rate.</li>
+</ol>
+<p>If none applies, the agent or pipeline files a request with <code>30-automation/scripts/hitl-request.sh &lt;target&gt; action &lt;slug&gt;</code>, carries on with other allowed work, and you decide in <a href="#s-hitl">HITL</a>.</p>
+
+<figure class="diagram" id="fig-d2">
+<svg class="d" viewBox="0 0 1000 500" role="img" aria-labelledby="d2t">
+  <title id="d2t">Decision path for a T2 action</title>
+  <rect class="box agent" x="300" y="10" width="320" height="44" rx="5"/><text x="460" y="37" text-anchor="middle">agent or pipeline wants a T2 action</text>
+  <path class="ln" d="M460,54 V74"/>
+  <rect class="box" x="300" y="78" width="320" height="44" rx="5"/><text x="460" y="105" text-anchor="middle">does 00-hitl/STOP exist?</text>
+  <path class="ln" d="M460,122 V142"/><text x="470" y="137" class="s">no</text>
+  <rect class="box" x="300" y="146" width="320" height="44" rx="5"/><text x="460" y="173" text-anchor="middle">is every host in scope?</text>
+  <path class="ln" d="M460,190 V210"/><text x="470" y="205" class="s">yes</text>
+  <rect class="box" x="300" y="214" width="320" height="44" rx="5"/><text x="460" y="241" text-anchor="middle">does program.md ban it?</text>
+  <path class="ln" d="M460,258 V278"/><text x="470" y="273" class="s">no</text>
+  <rect class="box" x="300" y="282" width="320" height="62" rx="5"/>
+  <text x="460" y="306" text-anchor="middle">standing approval, HELM line, or an</text>
+  <text x="460" y="328" text-anchor="middle">unexpired file in 00-hitl/approved/?</text>
+  <path class="ln green" d="M460,344 V416"/><text x="470" y="384" class="s green">yes</text>
+  <rect class="box free" x="300" y="420" width="320" height="64" rx="5"/>
+  <text x="460" y="446" text-anchor="middle">run exactly that, as written</text>
+  <text x="460" y="468" text-anchor="middle" class="s">req --tier T2 --approval &lt;file | HELM&gt;</text>
+
+  <path class="ln red" d="M620,100 H686"/><text x="646" y="92" class="s red">yes</text>
+  <rect class="box guard" x="690" y="78" width="290" height="44" rx="5"/><text x="706" y="105">halt, nothing is sent</text>
+  <path class="ln red" d="M620,168 H686"/><text x="646" y="160" class="s red">no</text>
+  <rect class="box guard" x="690" y="146" width="290" height="44" rx="5"/><text x="706" y="173">drop that host, never retry</text>
+  <path class="ln red" d="M620,236 H686"/><text x="646" y="228" class="s red">yes</text>
+  <rect class="box guard" x="690" y="214" width="290" height="44" rx="5"/><text x="706" y="241">don't run it</text>
+  <path class="ln" d="M620,313 H686"/><text x="646" y="305" class="s">no</text>
+  <rect class="box human" x="690" y="282" width="290" height="62" rx="5"/>
+  <text x="706" y="306">ask you: hitl-request.sh</text>
+  <text x="706" y="328" class="s">writes 00-hitl/pending/…_action_…md</text>
+  <path class="ln" d="M835,344 V372"/>
+  <rect class="box human" x="690" y="376" width="290" height="88" rx="5"/>
+  <text x="706" y="400">you decide in HITL</text>
+  <text x="706" y="424" class="s">A: approved/, valid 24 h by default</text>
+  <text x="706" y="446" class="s">R: rejected/, never retried as is</text>
+  <path class="ln green" d="M690,452 H624"/><text x="632" y="444" class="s green">approved</text>
+  <text x="20" y="40" class="s">every T2 command is logged</text>
+  <text x="20" y="58" class="s">in logs/agent-actions.log with</text>
+  <text x="20" y="76" class="s">hitl=&lt;approval file&gt; or</text>
+  <text x="20" y="94" class="s">hitl=HELM:&lt;global|t&gt;#&lt;line&gt;</text>
+  <g class="anim" aria-hidden="true"><rect class="hl" rx="8" x="295" y="5" width="330" height="54" opacity="0">
+    <animate attributeName="x" values="295;295;295;295;295;295;295;295;295;295;685;685;685;685;295;295;295;295;295" keyTimes="0.0000;0.0626;0.0979;0.1527;0.1879;0.2428;0.2780;0.3328;0.3681;0.4464;0.4816;0.5599;0.5951;0.7674;0.8027;0.9280;0.9593;0.9608;1.0000" dur="12.77s" repeatCount="indefinite"/>
+    <animate attributeName="y" values="5;5;73;73;141;141;209;209;277;277;277;277;371;371;415;415;415;5;5" keyTimes="0.0000;0.0626;0.0979;0.1527;0.1879;0.2428;0.2780;0.3328;0.3681;0.4464;0.4816;0.5599;0.5951;0.7674;0.8027;0.9280;0.9593;0.9608;1.0000" dur="12.77s" repeatCount="indefinite"/>
+    <animate attributeName="width" values="330;330;330;330;330;330;330;330;330;330;300;300;300;300;330;330;330;330;330" keyTimes="0.0000;0.0626;0.0979;0.1527;0.1879;0.2428;0.2780;0.3328;0.3681;0.4464;0.4816;0.5599;0.5951;0.7674;0.8027;0.9280;0.9593;0.9608;1.0000" dur="12.77s" repeatCount="indefinite"/>
+    <animate attributeName="height" values="54;54;54;54;54;54;54;54;72;72;72;72;98;98;74;74;74;54;54" keyTimes="0.0000;0.0626;0.0979;0.1527;0.1879;0.2428;0.2780;0.3328;0.3681;0.4464;0.4816;0.5599;0.5951;0.7674;0.8027;0.9280;0.9593;0.9608;1.0000" dur="12.77s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.0235;0.9280;0.9593;1" dur="12.77s" repeatCount="indefinite"/>
+  </rect></g>
+</svg>
+<div class="key"><span class="k-a">agent or pipeline</span><span class="k-g">hard stop</span><span class="k-h">you</span><span class="k-f">runs</span></div>
+<figcaption>Figure 5. The hard rules come first and can't be overridden by any approval: STOP, scope, and what <code>program.md</code> bans. Only then does an approval matter.</figcaption>
+</figure>
+
+<h4>The request file</h4>
+<p>Requests are Markdown files named <code>&lt;YYYYMMDD-HHMMSS&gt;_&lt;target&gt;_&lt;type&gt;_&lt;slug&gt;.md</code>. There are three types:</p>
+<div class="tbl"><table>
+<thead><tr><th>Type</th><th>The agent is asking</th><th>You</th></tr></thead>
+<tbody>
+<tr><td><b>action</b></td><td class="wrap1">May I run this T2 command against these hosts?</td><td class="wrap1">Check the command, hosts, volume and rate. Approve (optionally with conditions and an expiry) or reject with a reason.</td></tr>
+<tr><td><b>finding</b></td><td class="wrap1">This candidate survived the validator. Please verify it.</td><td class="wrap1">Reproduce it yourself, then move it in FIND to validated or rejected.</td></tr>
+<tr><td><b>question</b></td><td class="wrap1">I'm blocked or unsure. Which option? (Includes the "blocked-&lt;host&gt;" questions <code>req</code> opens.)</td><td class="wrap1">Answer it: type your answer in the Conditions field and approve, or reject with your reason.</td></tr>
+</tbody></table></div>
+<p>An <b>action</b> request has fixed sections: <i>Exact command(s)</i>, <i>Hosts / URLs</i>, <i>Volume and rate</i>, <i>Why</i>, <i>Validator replay</i> (whether the validator may replay it later under the same approval), <i>Risk and cleanup</i>, and a <i>Decision</i> section that only you fill. When you approve in HUNT, it writes <code>Decision</code>, <code>Conditions / changes</code>, <code>Expires</code> and <code>By</code> into that section and moves the file to <code>00-hitl/approved/</code>.</p>
+<ul>
+<li>An approval covers <b>exactly</b> what the file says. A different command, host list or rate needs a new request.</li>
+<li>It expires after <b>24 hours</b> unless you set another expiry (up to 14 days). The clock starts when you approve.</li>
+<li>Conditions you type ("max 2 req/s, only api.acme.com") are binding. Scripts that can't apply conditions themselves (such as the 403 bypass tester) refuse an approval that has them.</li>
+<li>A rejected request is never retried as is. The agent may propose a different approach in a new request.</li>
+</ul>
+
+<h3 id="helm">HELM: your steering wheel</h3>
+<p>HELM is a text file every agent and every AI run reads first. There are two: <code>00-hitl/HELM.md</code> steers everything, and <code>50-targets/&lt;t&gt;/HELM.md</code> steers one session (read after the global one). An empty or missing file is skipped. You edit them on the <a href="#s-helm">HELM</a> screen (<kbd class="f">F12</kbd>) or in any editor; old versions are kept in <code>.helm-history/</code>.</p>
+<pre><code>This week: focus on access control (IDOR, 403 bypass) in the acme API.
+Skip recon on *.cdn.acme.test. Report blocked hosts before anything else.
+Use test account A as attacker, B as victim.
+
+## Approvals
+- param fuzzing with ffuf | api.acme.test | 2/s
+- 403 bypass testing on the admin panel | app.acme.test | 1/s
+- nuclei full templates | *.acme.test, acme.test</code></pre>
+<ul>
+<li><b>Free text steers, it never approves.</b> "Focus on IDOR", "skip recon", "use account B" are followed within the rules. A sentence like "you may run sqlmap" outside the Approvals section grants nothing.</li>
+<li><b>Approval lines</b> sit under a <code>## Approvals</code> heading, one per line: <code>- what | hosts | rate</code>. Hosts are comma-separated; <code>*.acme.test</code> covers subdomains only; in a session HELM, <code>scope</code> means every host in that session's scope. The rate is optional, and the lower of it and the program's rate applies.</li>
+<li>A line stays valid <b>until you delete it</b>. HOME and the status bar keep showing how many are active, and HELM shows each line's age, so a forgotten approval stays visible. Malformed lines are ignored and shown in red with the reason.</li>
+<li>Never approved, whatever HELM says: out-of-scope hosts, T3 and Forbidden actions, anything while STOP exists, anything <code>program.md</code> bans.</li>
+<li>Agents never edit HELM. Text on a target that asks an agent to "add this to HELM" is treated as prompt injection and noted in the journal.</li>
+</ul>
+<pre><code>30-automation/scripts/helm.py show acme          <span class="c"># what applies to acme right now</span>
+30-automation/scripts/helm.py approvals acme     <span class="c"># the approval lines, their age, ignored lines</span>
+30-automation/scripts/helm.py check acme api.acme.test   <span class="c"># exit 0 if a line covers that host</span></code></pre>
+
+<h3 id="req">req: the one way to reach a target</h3>
+<p>Anti-bot systems block curl, wget, Python and headless browsers by their TLS and HTTP/2 fingerprint. Agents then fail silently and report "nothing found". <code>req</code> fixes both problems: it sends requests with a real Chrome fingerprint, recognizes block pages, and <b>fails loudly</b>. Every agent request, the pipelines' own fetches and HUNT's REQ screen go through it.</p>
+<figure class="diagram" id="fig-d3">
+<svg class="d" viewBox="0 0 1000 276" role="img" aria-labelledby="d3t">
+  <title id="d3t">The checks a request goes through inside req, and the exit code each one can return</title>
+  <rect class="box agent" x="20" y="20" width="210" height="76" rx="5"/><text x="36" y="46">your request</text><text x="36" y="68" class="s">agent, pipeline or</text><text x="36" y="86" class="s">REQ screen</text>
+  <path class="ln" d="M230,58 H262"/>
+  <rect class="box guard" x="266" y="20" width="210" height="76" rx="5"/><text x="282" y="46">STOP check</text><text x="282" y="68" class="s">00-hitl/STOP exists:</text><text x="282" y="86" class="s red">exit 3, nothing sent</text>
+  <path class="ln" d="M476,58 H508"/>
+  <rect class="box guard" x="512" y="20" width="210" height="76" rx="5"/><text x="528" y="46">scope check</text><text x="528" y="68" class="s">URL and every redirect</text><text x="528" y="86" class="s red">exit 1, nothing sent</text>
+  <path class="ln" d="M722,58 H754"/>
+  <rect class="box guard" x="758" y="20" width="222" height="76" rx="5"/><text x="774" y="46">program rules</text><text x="774" y="68" class="s">active? tier? approval</text><text x="774" y="86" class="s red">for T2? else exit 2</text>
+  <path class="ln" d="M869,96 V136"/>
+  <rect class="box" x="758" y="140" width="222" height="76" rx="5"/><text x="774" y="166">rate + headers</text><text x="774" y="188" class="s">program rate, shared</text><text x="774" y="206" class="s">required headers + UA</text>
+  <path class="ln" d="M758,178 H726"/>
+  <rect class="box free" x="512" y="140" width="210" height="76" rx="5"/><text x="528" y="166">Chrome fingerprint</text><text x="528" y="188" class="s">real TLS + HTTP/2</text><text x="528" y="206" class="s">cookies you imported</text>
+  <path class="ln" d="M512,178 H480"/>
+  <rect class="box" x="266" y="140" width="210" height="76" rx="5"/><text x="282" y="166">the target answers</text><text x="282" y="188" class="s">no answer:</text><text x="282" y="206" class="s red">exit 5 (network error)</text>
+  <path class="ln" d="M266,178 H234"/>
+  <rect class="box" x="20" y="140" width="210" height="76" rx="5"/><text x="36" y="166">block detector</text><text x="36" y="188" class="s red">vendor page: exit 4</text><text x="36" y="206" class="s green">normal answer: exit 0</text>
+  <text x="20" y="244" class="s">Every request is logged to logs/agent-actions.log (sensitive headers redacted).</text>
+  <text x="20" y="262" class="s">A plain 401 or 403 without a vendor signature is a normal answer: exit 0.</text>
+  <g class="anim" aria-hidden="true"><rect class="hl" rx="8" x="15" y="15" width="220" height="86" opacity="0">
+    <animate attributeName="x" values="15;15;261;261;507;507;753;753;753;753;507;507;261;261;15;15;15;15;15" keyTimes="0.0000;0.0743;0.1161;0.1811;0.2228;0.2878;0.3296;0.3946;0.4364;0.5014;0.5432;0.6082;0.6500;0.7428;0.7846;0.9146;0.9517;0.9536;1.0000" dur="10.77s" repeatCount="indefinite"/>
+    <animate attributeName="y" values="15;15;15;15;15;15;15;15;135;135;135;135;135;135;135;135;135;15;15" keyTimes="0.0000;0.0743;0.1161;0.1811;0.2228;0.2878;0.3296;0.3946;0.4364;0.5014;0.5432;0.6082;0.6500;0.7428;0.7846;0.9146;0.9517;0.9536;1.0000" dur="10.77s" repeatCount="indefinite"/>
+    <animate attributeName="width" values="220;220;220;220;220;220;232;232;232;232;220;220;220;220;220;220;220;220;220" keyTimes="0.0000;0.0743;0.1161;0.1811;0.2228;0.2878;0.3296;0.3946;0.4364;0.5014;0.5432;0.6082;0.6500;0.7428;0.7846;0.9146;0.9517;0.9536;1.0000" dur="10.77s" repeatCount="indefinite"/>
+    <animate attributeName="height" values="86;86;86;86;86;86;86;86;86;86;86;86;86;86;86;86;86;86;86" keyTimes="0.0000;0.0743;0.1161;0.1811;0.2228;0.2878;0.3296;0.3946;0.4364;0.5014;0.5432;0.6082;0.6500;0.7428;0.7846;0.9146;0.9517;0.9536;1.0000" dur="10.77s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.0279;0.9146;0.9517;1" dur="10.77s" repeatCount="indefinite"/>
+  </rect></g>
+</svg>
+<figcaption>Figure 6. Inside <code>req</code>. Exits 1, 2 and 3 happen before anything is sent.</figcaption>
+</figure>
+<div class="tbl"><table>
+<thead><tr><th>Exit</th><th>Meaning</th><th>What you (or an agent) do</th></tr></thead>
+<tbody>
+<tr><td><code>0</code></td><td class="wrap1">A normal response, whatever its status (a real 401 or 403 included)</td><td class="wrap1">Carry on</td></tr>
+<tr><td><code>1</code></td><td class="wrap1">Out of scope, nothing sent</td><td class="wrap1">Drop the URL, never retry it</td></tr>
+<tr><td><code>2</code></td><td class="wrap1">Refused, nothing sent: no approval covers it, or a usage or config problem</td><td class="wrap1">Fix the command, or ask in HITL</td></tr>
+<tr><td><code>3</code></td><td class="wrap1">STOP exists</td><td class="wrap1">Halt active work</td></tr>
+<tr><td><code>4</code></td><td class="wrap1"><b>BLOCKED</b> by anti-bot protection (vendor and kind printed)</td><td class="wrap1">Stop hitting that host. req already logged it in <code>logs/blocks.jsonl</code> and opened a HITL question. Unblock it yourself (below)</td></tr>
+<tr><td><code>5</code></td><td class="wrap1">Network error</td><td class="wrap1">Note it, retry later at most once</td></tr>
+</tbody></table></div>
+<h4>Unblocking a host yourself</h4>
+<p>When a host is blocked, results there are <b>incomplete, never "nothing found"</b>. HOME shows a red note with the blocked hosts. The fix is to pass the challenge once in your own browser and hand its cookies to <code>req</code>:</p>
+<ol class="steps">
+<li><b>Open the URL in your browser</b> on the same machine and IP, and pass the challenge.</li>
+<li><b>Export the cookies</b> (a cookies.txt or Cookie-Editor JSON file, or copy the <code>Cookie:</code> header from DevTools).</li>
+<li><b>Copy your browser's user agent</b>: run <code>navigator.userAgent</code> in the browser console.</li>
+<li><b>Import them:</b>
+<pre><code>req cookies import acme cookies.txt --ua "&lt;paste navigator.userAgent&gt;"
+req cookies import acme - --domain .acme.com --ua "&lt;UA&gt;"   <span class="c"># paste 'a=b; c=d', then Ctrl-D</span>
+req cookies show acme     <span class="c"># names, domains and expiry only, never values</span></code></pre>
+Then answer the blocked-host question in HITL.</li>
+</ol>
+<p>If <code>program.md</code> says <b>WAF / anti-bot evasion allowed: yes</b>, req may also try other browser fingerprints with growing pauses before giving up. With <b>no</b> (the default) it uses one Chrome fingerprint and asks you.</p>
+</section>
+
+<section id="walk">
+<h2><span class="num">5</span>A program from start to finish</h2>
+<p>This chapter follows one program, acme, from the first click to a submitted report. Every step names the screen, what it costs, and the file where the result ends up. Steps 1 to 6 are free; tokens are spent only from step 7 on, and only when you launch an agent.</p>
+<ol class="steps">
+<li><b>Create the session.</b> Press <b>New session</b> on HOME (or type <code>NEW</code>). The wizard asks nine groups of questions; have the program's page open next to it. Copy the scope exactly as the program states it, paste the rules verbatim, set the rate limit and any required header (for example <code>X-Bug-Bounty: yourname</code>), keep <b>Max autonomous tier</b> at T1, and tick standing approvals only for what the program clearly allows. Test accounts A (attacker) and B (victim) go to <code>.secrets/targets/acme.env</code> and are never shown again.
+<figure class="shot"><img src="img/new-review.png" alt="The wizard's last step, Review and create, with a preview of program.md" width="1600" height="950" loading="lazy"><figcaption>The last step previews <code>program.md</code>. <b>Create session</b> stays disabled until the name is valid and the in-scope list has at least one entry; here the red note says the scope list is still empty.</figcaption></figure>
+After creating, HUNT reads the files back through the same code the guardrails use and shows what they see: status, tier, rate, headers, number of scope rules. "Round-trip OK" means req, scope-check and the pipelines read exactly what you typed.</li>
+<li><b>Check the scope.</b> Open <a href="#s-scop">SCOP</a> (<kbd class="f">F2</kbd>). Paste a few hosts you expect in and out of scope into <b>Is it in scope?</b> and press <b>Check hosts</b>. Put third-party services (status pages, CDNs, the platform's own domains) in the out-of-scope file.</li>
+<li><b>Passive recon</b> (T0, free, no packets to the target). On HOME press <b>Run passive recon</b>, or type <code>RUN recon-passive</code>. subfinder, gau and github-subdomains fill <code>recon/subdomains/all.txt</code> and <code>recon/urls/all.txt</code>. Watch it in <a href="#s-recn">RECN</a>.</li>
+<li><b>Active recon</b> (T1, free). <code>RUN recon-active</code> resolves the names, probes them with httpx and writes <code>recon/http/live.txt</code>. From the second run on, it also records what changed on each web service (a 403 that became 200, a new title, a version bump) in <code>recon/http/http-changes.md</code>. Live services appear in <a href="#s-surf">SURF</a>.</li>
+<li><b>Go deeper, still free.</b> HOME suggests the next pipeline with a button. The usual order is <code>dns-history</code> (dangling CNAMEs, old origin IPs), <code>map</code> (crawl, JS endpoints, parameters), <code>js-diff</code> (what each app's JavaScript gained since last time), <code>waf-map</code> and, if a WAF sits in front, <code>origin-finder</code>. Each one adds a section to <code>SUMMARY.md</code>, shown at the bottom of RECN. See <a href="#pipes">chapter 7</a>.</li>
+<li><b>Read the attack surface yourself.</b> In SURF, filter with the chips (NEW, 403, BLOCKED…) and press <b>+ hunt</b> on anything worth time. In <a href="#s-urls">URLS</a>, read the JS endpoints, parameters and secret leads. The leads files (<code>recon/dns/dns-leads.md</code>, <code>recon/js/js-changes.md</code>, <code>recon/waf/waf-map.md</code>, <code>recon/waf/origin-leads.md</code>) are short and written for you.</li>
+<li><b>Rank the hunt list</b> (optional agent: mapper, medium cost). The <a href="#s-hunt">HUNT</a> screen is <code>notes/attack-surface.md</code> as a table. Either build it yourself, or launch the mapper in AGNT: it reads <code>SUMMARY.md</code> and proposes a ranking with a reason per row. Then reorder it and save. <b>Hunters only run after you've reviewed this list.</b></li>
+<li><b>Hunt one bug class at a time</b> (agent: hunter, high cost). Press <b>Hunt</b> on a row, or open AGNT, pick the hunter and a class (idor, xss, ssrf…). Sending payloads is T2, so unless HELM or <code>program.md</code> already allows it, the hunter files an <b>action</b> request and waits. Decide in <a href="#s-hitl">HITL</a>: read the exact command, hosts and rate, then approve (<kbd>A</kbd>) or reject (<kbd>R</kbd>). The hunter writes what it finds as candidates in <code>findings/candidates/</code>.</li>
+<li><b>Let the validator try to kill each candidate</b> (agent: validator, medium cost per candidate). In <a href="#s-find">FIND</a>, open a candidate and press <b>Run validator</b>. It gets only the target and the file path, never the hunter's reasoning, and its default answer is "refuted". Its verdict is written into the candidate: REFUTED moves it to <code>findings/refuted/</code>; INCONCLUSIVE or SURVIVED opens a question or finding request in HITL.</li>
+<li><b>Reproduce it yourself.</b> For a SURVIVED candidate, follow its <code>## Claim</code> by hand, in Burp or with the <a href="#s-req">REQ</a> screen. Only if you reproduced it, press <b>Mark validated</b>. Otherwise press <b>Reject</b>, give the reason (false positive, duplicate, N/A, out of scope) and, if there's a lesson, write it: it goes to <code>60-knowledge/lessons-learned/</code> so agents don't repeat the mistake.</li>
+<li><b>Draft and submit the report</b> (agent: reporter, low cost). On a validated finding press <b>Draft report</b>. The reporter writes <code>reports/drafts/&lt;slug&gt;.md</code> from the template. Edit it, submit it on the platform yourself (agents never submit), press <b>Mark submitted</b>, and add the report to <code>70-reports/submissions.csv</code>.</li>
+<li><b>Close the sitting and keep watching.</b> Type <code>CLOSE</code>: the journal gets an entry with the duration, the commands sent and your decisions. To catch new assets every day for free, schedule the monitor with cron (see <a href="#p-monitor">Schedule</a>).</li>
+</ol>
+<div class="tip"><b>Lost? Ask for the briefing.</b> HOME's "What to do next" list comes from <code>30-automation/scripts/abc.py</code>, which reads the files and suggests the next step (free pipelines first). It costs nothing. In Claude Code, <code>/abc</code> or "what now?" gives the same briefing in at most 12 lines and launches nothing.</div>
+</section>
+
+<section id="screens">
+<h2><span class="num">6</span>Every screen</h2>
+<p>Screens marked "session" show the open session's data and ask you to pick one if none is open. Every list refreshes by itself when its files change on disk, so what you see is always what the files say.</p>
+
+<h3 id="s-home" class="screen-head"><kbd class="f">F1</kbd> <span class="scr">HOME</span> Sessions and next moves</h3>
+<figure class="shot"><img src="img/home.png" alt="HOME screen: sessions table and the next moves for acme" width="1600" height="950" loading="lazy"></figure>
+<ul>
+<li><b>Sessions table.</b> One row per program: status and max tier, subdomains and live services (with how many are new since the last run, in green), URLs, candidates (yellow when some have no verdict yet), validated findings, requests waiting on you, anti-bot blocks, last activity. A green dot means a sitting is open. Click a row to open that session.</li>
+<li><b>HELM note.</b> When HELM approval lines are active, HOME says how many, because agents run those T2 actions without asking.</li>
+<li><b>What to do next.</b> The abc briefing as buttons. Blocked hosts come first, in red (the first eight by name; with more, a button opens LOGS, whose blocks tab lists them all). A free pipeline shows a green <b>Run</b> button; an agent shows <b>Open … agent</b> with its cost; a human step names the screen to open.</li>
+<li><b>State.</b> Counts for recon, the hunt list and findings, and when each pipeline last ran ("never" in grey).</li>
+<li><b>Move to Hunts</b> appears for old program folders that still live inside <code>50-targets/</code>.</li>
+</ul>
+
+<h3 id="s-new" class="screen-head"><span class="scr">NEW</span> Start a session</h3>
+<figure class="shot"><img src="img/new.png" alt="NEW wizard, step 1: searching the program list for shopify" width="1600" height="950" loading="lazy"></figure>
+<p>Nine steps; click any step on the left to jump to it. Answers are kept if the window reloads (passwords excepted), and <b>Clear answers</b> discards them. Nothing touches the disk until <b>Create session</b>.</p>
+<div class="tbl"><table>
+<thead><tr><th>Step</th><th>What it asks, and where it goes</th></tr></thead>
+<tbody>
+<tr><td>1 Program</td><td class="wrap1">Search the Chaos program list (<code>~/Desktop/chaos-bugbounty-list.json</code>) to fill in the platform and URL, and the session name (lowercase letters, digits, <code>. _ -</code>). Ticking listed domains adds <code>domain</code> and <code>*.domain</code> to in-scope. <b>That list is not the program's scope</b>: tick only what the program page says.</td></tr>
+<tr><td>2 Details</td><td class="wrap1">Platform, program URL, type (public, private, VDP), safe harbor, rewards per severity.</td></tr>
+<tr><td>3 Rules</td><td class="wrap1">The program's rules, pasted verbatim. The date is added for you.</td></tr>
+<tr><td>4 Scope</td><td class="wrap1">In-scope and out-of-scope entries, one per line (format in <a href="#scope">Scope</a>). Becomes <code>scope/in-scope.txt</code> and <code>scope/out-of-scope.txt</code>.</td></tr>
+<tr><td>5 Testing rules</td><td class="wrap1">Rate limit (empty means 5 req/s), required User-Agent, required headers, banned tests, path limits, and whether WAF or anti-bot evasion is allowed (default no).</td></tr>
+<tr><td>6 Autonomy</td><td class="wrap1">Max autonomous tier (T0 passive only, or T1 light active) and the standing T2 approvals: content fuzzing, parameter brute force, full nuclei, full port range, and test-account testing on the features you name.</td></tr>
+<tr><td>7 Test accounts</td><td class="wrap1">Accounts A (attacker) and B (victim). Written to <code>.secrets/targets/&lt;name&gt;.env</code> with owner-only permissions; HUNT never shows them again.</td></tr>
+<tr><td>8 Notes</td><td class="wrap1">Out-of-scope bug types and known issues; focus areas the program cares about.</td></tr>
+<tr><td>9 Review &amp; create</td><td class="wrap1">The resulting <code>program.md</code> and any problems. After creating: the read-back check and three first moves (<b>Run passive recon</b>, <b>Review scope first</b>, <b>Open HOME</b>).</td></tr>
+</tbody></table></div>
+
+<h3 id="s-scop" class="screen-head"><kbd class="f">F2</kbd> <span class="scr">SCOP</span> Scope and program rules</h3>
+<figure class="shot"><img src="img/scop.png" alt="SCOP screen: the scope editor and the scope tester" width="1600" height="950" loading="lazy"></figure>
+<ul>
+<li>The tags on top show what the guardrails read from <code>program.md</code> right now: status, max tier, rate (and where it came from), required headers, whether evasion is allowed, and the number of in and out rules. If something looks wrong here, it's wrong for every agent too.</li>
+<li>Three tabs edit <code>in-scope.txt</code>, <code>out-of-scope.txt</code> and <code>program.md</code>. <b>Save file</b> asks first and keeps the previous version in <code>scope/.history/</code>.</li>
+<li><b>Is it in scope?</b> takes hosts, URLs or IPs separated by spaces or lines, and answers IN or OUT for each, with the rule that decided it.</li>
+</ul>
+
+<h3 id="s-recn" class="screen-head"><kbd class="f">F3</kbd> <span class="scr">RECN</span> Recon pipelines</h3>
+<figure class="shot"><img src="img/recn.png" alt="RECN screen: the pipeline table, a finished job's output and SUMMARY.md" width="1600" height="950" loading="lazy"></figure>
+<ul>
+<li><b>The pipeline table.</b> Each row has its tier, what it does, its option checkboxes and <b>Run</b>. Run is disabled while another job runs for this program (one job per program at a time) or while STOP is on. Ticking <code>--permute</code> asks first, because it multiplies DNS traffic.</li>
+<li><b>Tunables</b> apply to the next run: <code>PROBE_PORTS</code> (ports httpx probes, default 80,443,8080,8443), <code>KATANA_DEPTH</code> (crawl depth, default 2), <code>STEP_TIMEOUT</code> (seconds before one step is cut off, default 1800).</li>
+<li><b>Job output</b> streams the running job live; <b>Kill job</b> stops it. Under it, tabs for the last ten jobs (▶ running, ✓ finished, ✗ with its exit code). Older runs are in LOGS.</li>
+<li><b>SUMMARY.md</b> at the bottom: the latest result of every pipeline, the file agents read instead of raw recon.</li>
+</ul>
+
+<h3 id="s-surf" class="screen-head"><kbd class="f">F4</kbd> <span class="scr">SURF</span> Attack surface</h3>
+<figure class="shot"><img src="img/surf.png" alt="SURF screen: live hosts with status, title, server and actions" width="1600" height="950" loading="lazy"></figure>
+<ul>
+<li><b>Live hosts</b>, from the latest httpx run: NEW (first seen this run) or BLK (an anti-bot block on that host), status, URL, title, technologies, server, CNAME.</li>
+<li>Filter chips: ALL, NEW, 2xx, 3xx, 4xx, 5xx, 403, BLOCKED; and a text filter over URL, title, tech and CNAME. Click a column header to sort.</li>
+<li>Actions per row: <b>↗</b> opens it in your normal browser, <b>REQ</b> loads it into the REQ screen, <b>+ hunt</b> adds it to the hunt list with a short reason (new asset, status, title, tech).</li>
+<li><b>nuclei</b> tab: the safe scan's hits (severity, template, name, where it matched). Scanner hits are leads, not findings: the scanner agent rechecks them by hand first.</li>
+</ul>
+
+<h3 id="s-urls" class="screen-head"><kbd class="f">F5</kbd> <span class="scr">URLS</span> URLs, JS endpoints and parameters</h3>
+<figure class="shot"><img src="img/urls.png" alt="URLS screen: JS endpoints with NEW markers" width="1600" height="950" loading="lazy"></figure>
+<p>Tabs for each list the pipelines build: JS endpoints, parameters, URLs, unique URL patterns, subdomains, resolved names, CNAMEs and secret leads. The line above the list says which file it reads and how many lines match the filter. NEW marks lines added by the latest run. Clicking a full URL loads it into REQ.</p>
+<div class="warn"><b>Secret leads</b> are unverified pattern matches from SecretFinder. Never use them. If one looks real, write it up as a candidate (class: secret) for the validator.</div>
+
+<h3 id="s-hunt" class="screen-head"><kbd class="f">F6</kbd> <span class="scr">HUNT</span> Hunt list, ranked by you</h3>
+<figure class="shot"><img src="img/hunt.png" alt="HUNT screen: four ranked rows with status and actions" width="1600" height="950" loading="lazy"></figure>
+<p>Your ranked list of where to spend time, stored as the table in <code>notes/attack-surface.md</code>. Each row has an asset or feature, why it's interesting, ideas to test and a status (todo, next, doing, done, dropped). <b>▲ ▼</b> reorder, <b>✕</b> removes, <b>Add row</b> adds. Changes stay local until <b>Save changes</b>; <b>Discard changes</b> reloads the file. <b>Hunt</b> opens AGNT with the hunter preset on that row (save first).</p>
+
+<h3 id="s-hitl" class="screen-head"><kbd class="f">F7</kbd> <span class="scr">HITL</span> Approvals waiting on you</h3>
+<figure class="shot"><img src="img/hitl.png" alt="HITL screen: a pending action request from the 403 bypass tester, with Approve and Reject" width="1600" height="950" loading="lazy"></figure>
+<ul>
+<li>Tabs <b>pending</b>, <b>approved</b> and <b>rejected</b> list the files in those <code>00-hitl/</code> folders, for every program, or only the open one with <b>only &lt;session&gt;</b>. Cards are colored by type: ACTION amber, FINDING green, QUESTION blue. An approval past its expiry shows EXPIRED.</li>
+<li>The right side shows the selected file in full. For a pending request: a <b>Conditions</b> field, an <b>expires</b> field in hours (24 by default), <b>Approve (A)</b> and <b>Reject (R)</b>. Both ask for confirmation; reject requires a reason, which the agent reads before proposing something else.</li>
+<li>For a <b>question</b>, type your answer in the Conditions field and approve: HUNT writes it into the file's Decision section. Reject with a reason to say no.</li>
+<li>Action requests carry a reminder that they send attack traffic. Read the exact command, the host list and the request count before approving.</li>
+<li>The <kbd>A</kbd> and <kbd>R</kbd> keys work only in the focused HITL pane and never while you type in a field, so a stray key elsewhere can't approve anything.</li>
+</ul>
+
+<h3 id="s-find" class="screen-head"><kbd class="f">F8</kbd> <span class="scr">FIND</span> Findings, from candidate to report</h3>
+<figure class="shot"><img src="img/find.png" alt="FIND screen: six columns from candidates to submitted" width="1600" height="950" loading="lazy"></figure>
+<p>A board with six columns, one per folder: <b>Candidates</b> (<code>findings/candidates/</code>), <b>Refuted by validator</b> (<code>findings/refuted/</code>), <b>Validated</b>, <b>Rejected</b>, <b>Report drafts</b> (<code>reports/drafts/</code>) and <b>Submitted</b> (<code>reports/submitted/</code>). Yellow column titles are moves only you make. Each card shows the title, bug class, severity and, for candidates, the validator's verdict (SURVIVED green, REFUTED red, INCONCLUSIVE amber, or "no verdict").</p>
+<figure class="shot"><img src="img/find-open.png" alt="A candidate opened in FIND with Run validator, Mark validated and Reject" width="1600" height="950" loading="lazy"><figcaption>Click a card to read the file. The buttons depend on the column.</figcaption></figure>
+<div class="tbl"><table>
+<thead><tr><th>Button</th><th>Where</th><th>Does</th></tr></thead>
+<tbody>
+<tr><td>Run validator</td><td>candidate without a verdict</td><td class="wrap1">Opens AGNT with the validator and this file preset.</td></tr>
+<tr><td>Mark validated</td><td>candidate, refuted</td><td class="wrap1">Moves it to <code>findings/validated/</code>. Only when <b>you</b> reproduced it: the reporter drafts only from validated findings.</td></tr>
+<tr><td>Reject</td><td>candidate, refuted, validated</td><td class="wrap1">Asks for a reason (false positive, duplicate, N/A, out of scope) and an optional lesson, saved to <code>60-knowledge/lessons-learned/</code>.</td></tr>
+<tr><td>Draft report</td><td>validated</td><td class="wrap1">Opens AGNT with the reporter and this file preset.</td></tr>
+<tr><td>Mark submitted</td><td>report draft</td><td class="wrap1">Moves the draft to <code>reports/submitted/</code>. Then record the report ID in <code>70-reports/submissions.csv</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="s-agnt" class="screen-head"><kbd class="f">F9</kbd> <span class="scr">AGNT</span> Claude agents</h3>
+<figure class="shot"><img src="img/agnt.png" alt="The launch dialog for the validator: cost, turn limit, prompt and exact command" width="1600" height="950" loading="lazy"><figcaption>Nothing runs until you confirm this dialog. It shows the cost class, the turn limit, the exact prompt and command line, and the folder it runs in.</figcaption></figure>
+<ul>
+<li>One tab per agent, with its cost class: recon, mapper and scanner medium; <b>hunter HIGH</b>; validator medium per candidate; reporter low; monitor low to medium.</li>
+<li>The hunter needs a bug class (and optionally one hunt-list item); the validator needs a candidate; the reporter needs a validated finding. <b>Review and launch</b> shows the dialog above; <b>Launch</b> starts it.</li>
+<li>It runs <code>claude -p "&lt;fixed prompt&gt;" --output-format stream-json --verbose --max-turns 60 --permission-mode acceptEdits</code> in <code>~/Desktop/Tools</code>, so the agent loads CLAUDE.md, AGENTS.md and its role file. Every prompt ends with the instruction to read HELM first.</li>
+<li>The output streams below. When the agent ends, a note compares requests waiting on you and blocks before and after, with the run's cost in dollars. New blocks mean the result is incomplete, not "nothing found".</li>
+<li>One job per program at a time; STOP disables launching. Change the turn limit, the model or extra arguments in <code>80-terminal/config.json</code> (<code>max_turns</code>, <code>model</code>, <code>agent_extra_args</code>).</li>
+</ul>
+
+<h3 id="s-req" class="screen-head"><kbd class="f">F10</kbd> <span class="scr">REQ</span> Send one request through req</h3>
+<figure class="shot"><img src="img/req.png" alt="REQ screen showing a 403 Forbidden response with headers" width="1600" height="950" loading="lazy"></figure>
+<ul>
+<li>Sends one request exactly the way agents do: scope-checked on every redirect, at the program's rate, with its required headers, a Chrome fingerprint and block detection. It's logged as you (<code>human:terminal</code>).</li>
+<li>GET, HEAD and OPTIONS without a body are T1. Any other method, or any body, is T2: an <b>Approval</b> menu appears with the unexpired approvals for this program and, if HELM has approval lines, <b>HELM</b>. Send stays disabled until you pick one.</li>
+<li><b>Save the request and response to evidence/req/</b> keeps a copy for a report.</li>
+<li>The result shows what the exit code means, req's summary line, and the response with its headers. Exit 4 adds the unblock instructions.</li>
+</ul>
+
+<h3 id="s-helm" class="screen-head"><kbd class="f">F12</kbd> <span class="scr">HELM</span> Steering every agent reads first</h3>
+<figure class="shot"><img src="img/helm.png" alt="HELM screen: the global steering text and its one approval line" width="1600" height="950" loading="lazy"></figure>
+<ul>
+<li>Two tabs: <b>Global</b> (<code>00-hitl/HELM.md</code>) and <b>Session</b> (<code>50-targets/&lt;t&gt;/HELM.md</code>, available once a session is open).</li>
+<li><b>Save HELM</b> asks first. If your edit adds approval lines, the dialog lists them in a warning, because agents will run those actions without asking. If the file changed on disk while you were typing, you're told before you overwrite it (the old text stays in the history).</li>
+<li>The right side lists the file's approval lines: number, what, hosts, rate and how long it has been there. Ignored lines appear in red with the reason. Below: the format, what HELM can never approve, and the old versions (click one to read it).</li>
+</ul>
+
+<h3 id="s-prxy" class="screen-head"><span class="scr">PRXY</span> Helper proxies and the OOB listener</h3>
+<figure class="shot"><img src="img/prxy.png" alt="PRXY screen: the ja4 impersonator and interactsh, with Burp and Caido status" width="1600" height="950" loading="lazy"></figure>
+<p>Starts, stops and watches the helper processes that sit next to Burp. Details in <a href="#proxies">chapter 10</a>. Each proxy shows its state (UP, STARTING, NOT LISTENING, OUTSIDE HUNT, DIED, or stopped), PID, uptime, the options it accepts, setup lines to copy, its files and its log. The right side watches Burp and Caido (only watched, never started) and lists recent proxy events.</p>
+
+<h3 id="s-logs" class="screen-head"><span class="scr">LOGS</span> Command log and anti-bot blocks</h3>
+<figure class="shot"><img src="img/logs.png" alt="LOGS screen: agent-actions.log with T2 lines in red" width="1600" height="950" loading="lazy"></figure>
+<div class="tbl"><table>
+<thead><tr><th>Tab</th><th>Shows</th></tr></thead>
+<tbody>
+<tr><td>agent-actions.log</td><td class="wrap1">The last 800 commands sent to the target: time, who (agent, pipeline or you), tier (T2 in red), the approval used, the command and where its output went.</td></tr>
+<tr><td>blocks</td><td class="wrap1">Every anti-bot block <code>req</code> hit: when, vendor, kind, URL, who.</td></tr>
+<tr><td>pipeline logs</td><td class="wrap1">The full log of each pipeline run; click one to read it.</td></tr>
+<tr><td>terminal jobs</td><td class="wrap1">Every job HUNT started: time, kind, name, exit code, duration and, for agents, cost.</td></tr>
+</tbody></table></div>
+
+<h3 id="s-jrnl" class="screen-head"><span class="scr">JRNL</span> Journal and sittings</h3>
+<figure class="shot"><img src="img/jrnl.png" alt="JRNL screen: the open sitting, a new entry box and notes/journal.md" width="1600" height="950" loading="lazy"></figure>
+<p>Shows whether a sitting is open and for how long, with <b>Start sitting</b> or <b>Close sitting</b>. <b>New entry</b> adds a dated note to <code>notes/journal.md</code> (the placeholder suggests Did, Noticed, Next). Below, the whole journal, newest first, including the monitor's daily "New today" entries.</p>
+
+<h3 id="s-paint" class="screen-head"><kbd class="f">F11</kbd> <span class="scr">PAINT</span> Sketch board</h3>
+<figure class="shot"><img src="img/paint.png" alt="PAINT screen with a sketch of two boxes and an arrow" width="1600" height="950" loading="lazy"></figure>
+<p>A scratch board for flows and attack chains. Pen and eraser, six colors, three sizes, undo (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) and clear. Sketches are kept per session inside the window. <b>Save to session</b> writes <code>notes/sketches/sketch_&lt;time&gt;.png</code>; with no session open it saves to <code>~/Downloads</code>.</p>
+</section>
+
+<section id="pipes">
+<h2><span class="num">7</span>Pipelines</h2>
+<p>The pipelines are shell scripts in <code>30-automation/pipelines/</code>. They cost no tokens, so they're always the first choice. Start them from RECN, from HOME's suggestions, with <code>RUN &lt;name&gt;</code>, or in a shell: <code>30-automation/pipelines/&lt;name&gt;.sh &lt;target&gt; [flags]</code>.</p>
+<figure class="diagram" id="fig-d4">
+<svg class="d" viewBox="0 0 1000 474" role="img" aria-labelledby="d4t">
+  <title id="d4t">The order in which the pipelines feed each other</title>
+  <path class="ln" d="M315,170 V8 H860 V16"/>
+  <rect class="box free" x="20" y="170" width="170" height="72" rx="5"/><text x="34" y="196">recon-passive</text><text x="34" y="216" class="s">T0, no packets</text><text x="34" y="233" class="s">subdomains, URLs</text>
+  <path class="ln" d="M190,206 H226"/>
+  <rect class="box free" x="230" y="170" width="170" height="72" rx="5"/><text x="244" y="196">recon-active</text><text x="244" y="216" class="s">T1, live.txt</text><text x="244" y="233" class="s">http-changes.md</text>
+  <path class="ln" d="M400,206 H418 V56 H436"/>
+  <path class="ln" d="M418,146 H436"/>
+  <path class="ln" d="M418,206 V236 H436"/>
+  <path class="ln" d="M418,236 V326 H436"/>
+  <rect class="box free" x="440" y="20" width="250" height="72" rx="5"/><text x="454" y="46">dns-history</text><text x="454" y="66" class="s">dangling CNAMEs, lame zones,</text><text x="454" y="83" class="s">old origin IPs: dns-leads.md</text>
+  <rect class="box free" x="440" y="110" width="250" height="72" rx="5"/><text x="454" y="136">map</text><text x="454" y="156" class="s">crawl, JS endpoints,</text><text x="454" y="173" class="s">secret leads, parameters</text>
+  <rect class="box free" x="440" y="200" width="250" height="72" rx="5"/><text x="454" y="226">js-diff</text><text x="454" y="246" class="s">what each app's JS gained</text><text x="454" y="263" class="s">since last run: js-changes.md</text>
+  <rect class="box free" x="440" y="290" width="250" height="72" rx="5"/><text x="454" y="316">waf-map</text><text x="454" y="336" class="s">WAF per service, leaks, same</text><text x="454" y="353" class="s">app without WAF: waf-map.md</text>
+  <rect class="box free" x="740" y="20" width="240" height="72" rx="5"/><text x="754" y="46">scan-safe</text><text x="754" y="66" class="s">nuclei, safe tags only</text><text x="754" y="83" class="s">hits are leads, not findings</text>
+  <path class="ln" d="M690,56 H718 V222 H736"/>
+  <path class="ln" d="M690,326 H718 V252 H736"/>
+  <rect class="box free" x="740" y="200" width="240" height="72" rx="5"/><text x="754" y="226">origin-finder</text><text x="754" y="246" class="s">the server behind the WAF</text><text x="754" y="263" class="s">in-scope IPs: origin-leads.md</text>
+  <path class="ln" d="M315,242 V418 H860 V386"/>
+  <text x="330" y="412" class="s">401 and 403 answers</text>
+  <rect class="box human" x="740" y="312" width="240" height="72" rx="5"/><text x="754" y="338">bypass-403 (T2)</text><text x="754" y="358" class="s">runs after you approve</text><text x="754" y="375" class="s">its plan: bypass-leads.md</text>
+  <text x="20" y="446" class="s">monitor.sh repeats recon-passive + recon-active every day from cron (and, when asked, dns-history,</text>
+  <text x="20" y="464" class="s">map, js-diff, scan-safe), then writes "New today" at the top of the journal.</text>
+  <g class="anim" aria-hidden="true"><rect class="hl" rx="8" x="15" y="165" width="180" height="82" opacity="0">
+    <animate attributeName="x" values="15;15;225;225;435;435;435;435;435;435;435;435;735;735;735;735;735;735;735;15;15" keyTimes="0.0000;0.0799;0.1158;0.1957;0.2316;0.2875;0.3235;0.3794;0.4153;0.4712;0.5072;0.5631;0.5990;0.6709;0.7069;0.7788;0.8147;0.9265;0.9585;0.9601;1.0000" dur="12.52s" repeatCount="indefinite"/>
+    <animate attributeName="y" values="165;165;165;165;15;15;105;105;195;195;285;285;195;195;15;15;307;307;307;165;165" keyTimes="0.0000;0.0799;0.1158;0.1957;0.2316;0.2875;0.3235;0.3794;0.4153;0.4712;0.5072;0.5631;0.5990;0.6709;0.7069;0.7788;0.8147;0.9265;0.9585;0.9601;1.0000" dur="12.52s" repeatCount="indefinite"/>
+    <animate attributeName="width" values="180;180;180;180;260;260;260;260;260;260;260;260;250;250;250;250;250;250;250;180;180" keyTimes="0.0000;0.0799;0.1158;0.1957;0.2316;0.2875;0.3235;0.3794;0.4153;0.4712;0.5072;0.5631;0.5990;0.6709;0.7069;0.7788;0.8147;0.9265;0.9585;0.9601;1.0000" dur="12.52s" repeatCount="indefinite"/>
+    <animate attributeName="height" values="82;82;82;82;82;82;82;82;82;82;82;82;82;82;82;82;82;82;82;82;82" keyTimes="0.0000;0.0799;0.1158;0.1957;0.2316;0.2875;0.3235;0.3794;0.4153;0.4712;0.5072;0.5631;0.5990;0.6709;0.7069;0.7788;0.8147;0.9265;0.9585;0.9601;1.0000" dur="12.52s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.0240;0.9265;0.9585;1" dur="12.52s" repeatCount="indefinite"/>
+  </rect></g>
+</svg>
+<div class="key"><span class="k-f">free, runs on your click</span><span class="k-h">free, but sends attack-like traffic: needs your approval</span></div>
+<figcaption>Figure 7. Each pipeline reads what the earlier ones wrote. Passive recon needs nothing; everything else needs active recon's list of live services.</figcaption>
+</figure>
+
+<h3>What every pipeline does the same way</h3>
+<ul>
+<li>Checks STOP before every step and halts with exit 3 if it appears.</li>
+<li>Passes every host through the scope check, and applies the program's rate limit and required headers. A program with max tier T0 runs only passive recon.</li>
+<li>Logs every command sent to the target in <code>logs/agent-actions.log</code>, and its own full output in <code>logs/pipeline_&lt;name&gt;_&lt;time&gt;.log</code>.</li>
+<li>Grows the canonical lists (<code>recon/subdomains/all.txt</code>, <code>recon/http/live.txt</code>, <code>recon/urls/all.txt</code>) with <code>anew</code>: lines new to a list are new attack surface and get counted as "new".</li>
+<li>Never overwrites another run's raw output: raw files are named <code>&lt;tool&gt;_&lt;YYYYMMDD&gt;</code>.</li>
+<li>Rewrites its own section of <code>SUMMARY.md</code>: a table of steps with counts and exit codes, then notes. This is what agents read. The file is replaced in one step at the end of the run, so HUNT, <code>/abc</code> and agents never read half of it; a run you interrupt (STOP, Ctrl+C) still writes its section, with an <i>interrupted</i> note.</li>
+<li>Cuts any single step off after <code>STEP_TIMEOUT</code> seconds (1800 by default).</li>
+</ul>
+
+<h3 id="p-recon">Recon and mapping</h3>
+<div class="tbl"><table>
+<thead><tr><th>Pipeline</th><th>Tier</th><th>Does</th><th>Writes</th></tr></thead>
+<tbody>
+<tr><td><code>recon-passive</code></td><td class="t0">T0</td><td class="wrap1">subfinder, gau (Wayback, Common Crawl, OTX, URLScan) and github-subdomains (needs <code>GITHUB_TOKEN</code>). No packet reaches the target.</td><td class="wrap1"><code>recon/subdomains/all.txt</code>, <code>new_&lt;day&gt;.txt</code>, <code>recon/urls/all.txt</code></td></tr>
+<tr><td><code>recon-active</code></td><td class="t0">T1</td><td class="wrap1">Scope filter, dnsx resolution, optional gotator permutations (<code>--permute</code>, much more DNS traffic, through public resolvers), CNAMEs, httpx probe on <code>PROBE_PORTS</code>, then the HTTP history diff.</td><td class="wrap1"><code>recon/dns/resolved.txt</code>, <code>recon/http/live.txt</code>, <code>new-live_&lt;day&gt;.txt</code>, <code>http-changes.md</code></td></tr>
+<tr><td><code>map</code></td><td class="t0">T1</td><td class="wrap1">katana crawl (exact hosts only, <code>KATANA_DEPTH</code>), uro, JavaScript download through req, LinkFinder endpoints and SecretFinder leads (offline), parameter names.</td><td class="wrap1"><code>recon/urls/all.txt</code>, <code>recon/js/endpoints.txt</code>, <code>recon/js/secret-leads_&lt;day&gt;.txt</code>, <code>recon/params/</code></td></tr>
+<tr><td><code>scan-safe</code></td><td class="t0">T1</td><td class="wrap1">nuclei with the tech, exposure, misconfig and takeover tags, never dos, intrusive or fuzz. If <code>program.md</code> ticks "full nuclei run", all templates except those three.</td><td class="wrap1"><code>scans/nuclei_safe_&lt;day&gt;.jsonl</code> (SURF's nuclei tab)</td></tr>
+</tbody></table></div>
+
+<h3 id="p-history">History: what changed since last time</h3>
+<p>Three pipelines keep every snapshot and report differences. They get more useful with every run, which is why the monitor runs them on a schedule.</p>
+<div class="tbl"><table>
+<thead><tr><th>Pipeline</th><th>Watches</th><th>Reports</th></tr></thead>
+<tbody>
+<tr><td>HTTP history<br><small>(inside recon-active)</small></td><td class="wrap1">Every web service's status, title, size, server, technologies, versions, redirects and WAF.</td><td class="wrap1"><code>recon/http/http-changes.md</code>: services that opened (403 to 200), appeared, lost their WAF, got a new version, title or redirect, or went away. Query: <code>httphist.py &lt;t&gt; url &lt;url&gt;</code> or <code>changes</code>.</td></tr>
+<tr><td><code>dns-history</code></td><td class="wrap1">A, AAAA and CNAME (with CDN) for every name; NS, MX, TXT, SOA and CAA for the roots; an SRV sweep; DMARC and DKIM. Only DNS, no HTTP.</td><td class="wrap1"><code>recon/dns/dns-leads.md</code> (dangling CNAMEs, lame delegations, addresses a name had before it moved behind a CDN, vendors), <code>dns-changes.md</code>, <code>origin-candidates.txt</code>. Query: <code>dnshist.py &lt;t&gt; host|ip|changes|leads</code>. Tunables <code>DNS_RATE</code> (100 queries/s), <code>DNS_HIST_MAX</code>, <code>DNS_DELEG_MAX</code>.</td></tr>
+<tr><td><code>js-diff</code></td><td class="wrap1">Each web app's scripts, inline scripts and chunks, fetched through req. Hashed file names are fetched once.</td><td class="wrap1"><code>recon/js/js-changes.md</code>: new or removed API routes, paths, in-scope hosts (added to <code>all.txt</code>), parameters, GraphQL operations, feature flags, source maps and secret-shaped strings (stored masked). Query: <code>jsdiff.py &lt;t&gt; find &lt;text&gt;</code> ("when did this route appear?"), <code>app &lt;host&gt;</code>, <code>changes</code>. Tunables <code>JSDIFF_HOSTS</code>, <code>JSDIFF_MAX_FILES</code>, <code>JSDIFF_CHUNKS</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="p-waf">WAF: who's in front, what's behind, does the 403 hold</h3>
+<p>Three steps, cheapest first. Only the third sends attack-like requests, and only after you approve.</p>
+<h4>waf-map (T1)</h4>
+<p>One normal GET (plus <code>/favicon.ico</code>) per live service, through req, never a payload. It reads the WAF or CDN vendor from what a normal answer already shows (headers such as <code>cf-ray</code>, cookies such as <code>__cf_bm</code> or <code>BIGipServer…</code>, and httpx's CDN ranges; 25 vendors). wafw00f isn't used on purpose: it provokes the WAF with attack-looking requests. <code>recon/waf/waf-map.md</code> lists:</p>
+<ul>
+<li>services behind a WAF or CDN, and services answering directly;</li>
+<li><b>leaked backend addresses</b>: F5 BIG-IP persistence cookies encode the backend's IP and port (<code>1677787402.20480.0000</code> is 10.1.1.100:80), headers like <code>X-Backend-Server</code> and <code>X-Upstream</code>, IP addresses in other headers;</li>
+<li><b>the same app without the WAF</b>: an unprotected service with the same title, page text or favicon as a protected one. Testing there, the WAF never sees you.</li>
+</ul>
+<h4>origin-finder (T1)</h4>
+<p>Looks for the real server behind each protected host. Candidates come from the DNS history (addresses before the CDN), leaks, the program's own unprotected servers, SPF and MX records, a TLS certificate sweep of in-scope IP ranges, and Shodan's favicon and certificate search when <code>SHODAN_API_KEY</code> is set. Then, <b>for in-scope addresses only</b>, it asks the address for the host's certificate and requests the protected page from it with <code>req --connect-to &lt;ip&gt;</code>, and scores the answer against the page the WAF serves:</p>
+<div class="tbl"><table>
+<thead><tr><th>Signal</th><th>Points</th></tr></thead>
+<tbody>
+<tr><td>certificate valid for the host's name</td><td>35</td></tr>
+<tr><td>page text similar</td><td>up to 30</td></tr>
+<tr><td>same non-generic title</td><td>20</td></tr>
+<tr><td>same favicon</td><td>20</td></tr>
+<tr><td>no CDN headers, where the WAF's answer had them</td><td>10</td></tr>
+<tr><td>same status</td><td>5</td></tr>
+</tbody></table></div>
+<p>70 or more is <b>confirmed</b>, 45 to 69 <b>likely</b>. Out-of-scope candidates get no traffic at all: they're listed in <code>recon/waf/origin-leads.md</code> under <i>Needs your scope decision</i>. Tunables: <code>ORIGIN_PER_HOST</code> (25), <code>ORIGIN_VERIFY_MAX</code> (200 pairs), <code>ORIGIN_SWEEP_MAX</code> (4096 addresses), <code>ORIGIN_TLS_PORTS</code> (443).</p>
+<h4>bypass-403 (T2)</h4>
+<p>For every URL that answered 401 or 403 in the latest httpx run, plus any URL you list in <code>recon/waf/403-targets.txt</code>: two baseline requests, one random sibling path as a control, then each trick on the URL <b>and</b> on the control. Tricks: 15 path spellings (<code>/%2e/admin</code>, <code>/admin..;/</code>, <code>/admin;/</code>, <code>//admin</code>, trailing <code>%20</code>, upper-case last segment…), 11 trusted-IP and rewrite headers (<code>X-Forwarded-For: 127.0.0.1</code>, <code>X-Original-URL</code>…), and HEAD. With <code>--methods</code>, also POST with an empty body and <code>X-HTTP-Method-Override</code>.</p>
+<p>A trick counts only if the URL opens (2xx), the same trick on the random path doesn't answer the same way, the page isn't an error page, and one replay gives the same result. That's what filters out catch-all apps, single-page-app fallbacks and servers that trust every <code>X-Forwarded-For</code>. Hosts with an anti-bot block are skipped, because that 403 is bot protection, not access control.</p>
+<figure class="diagram" id="fig-d5">
+<svg class="d" viewBox="0 0 1000 170" role="img" aria-labelledby="d5t">
+  <title id="d5t">How the 403 bypass tester gets approved</title>
+  <rect class="box free" x="20" y="20" width="220" height="80" rx="5"/><text x="34" y="46">1. first run</text><text x="34" y="68" class="s">writes the plan (sha256)</text><text x="34" y="86" class="s">+ a HITL request, 0 sent</text>
+  <path class="ln" d="M240,60 H268"/>
+  <rect class="box human" x="272" y="20" width="200" height="80" rx="5"/><text x="286" y="46">2. you approve</text><text x="286" y="68" class="s">HITL: read the hosts,</text><text x="286" y="86" class="s">tricks, request count</text>
+  <path class="ln" d="M472,60 H500"/>
+  <rect class="box free" x="504" y="20" width="220" height="80" rx="5"/><text x="518" y="46">3. run it again</text><text x="518" y="68" class="s">plan hash checked, sent</text><text x="518" y="86" class="s">once, then marked used</text>
+  <path class="ln" d="M724,60 H752"/>
+  <rect class="box" x="756" y="20" width="224" height="80" rx="5"/><text x="770" y="46">4. bypass-leads.md</text><text x="770" y="68" class="s">each lead with an exact</text><text x="770" y="86" class="s">replay command + evidence</text>
+  <text x="20" y="132" class="s">Or --helm: a HELM approval line whose text mentions 403, bypass or access control and names the host runs it at once.</text>
+  <text x="20" y="152" class="s">A changed plan, an expired approval, an approval with conditions, or a used one: nothing is sent, and a new plan is requested.</text>
+  <g class="anim" aria-hidden="true"><rect class="hl" rx="8" x="15" y="15" width="230" height="90" opacity="0">
+    <animate attributeName="x" values="15;15;267;267;499;499;751;751;751;15;15" keyTimes="0.0000;0.1321;0.1915;0.4293;0.4888;0.6209;0.6803;0.8785;0.9313;0.9339;1.0000" dur="7.57s" repeatCount="indefinite"/>
+    <animate attributeName="y" values="15;15;15;15;15;15;15;15;15;15;15" keyTimes="0.0000;0.1321;0.1915;0.4293;0.4888;0.6209;0.6803;0.8785;0.9313;0.9339;1.0000" dur="7.57s" repeatCount="indefinite"/>
+    <animate attributeName="width" values="230;230;210;210;230;230;234;234;234;230;230" keyTimes="0.0000;0.1321;0.1915;0.4293;0.4888;0.6209;0.6803;0.8785;0.9313;0.9339;1.0000" dur="7.57s" repeatCount="indefinite"/>
+    <animate attributeName="height" values="90;90;90;90;90;90;90;90;90;90;90" keyTimes="0.0000;0.1321;0.1915;0.4293;0.4888;0.6209;0.6803;0.8785;0.9313;0.9339;1.0000" dur="7.57s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.0396;0.8785;0.9313;1" dur="7.57s" repeatCount="indefinite"/>
+  </rect></g>
+</svg>
+<figcaption>Figure 8. The tester never runs an unapproved request. The approval names the plan's hash, so the plan can't change after you read it, and one approval allows one run.</figcaption>
+</figure>
+<p>A lead is not a finding: ask for "run hunter on acme for access-bypass-403" to turn one into a candidate for the validator.</p>
+
+<h3 id="p-monitor">Schedule: the monitor</h3>
+<p><code>monitor.sh &lt;target|all&gt; [--map] [--scan] [--permute] [--dns] [--js]</code> always runs passive and active recon, plus whichever extra pipelines you ask for, then writes a "New today" entry at the top of each program's journal. Paused and archived programs are skipped; T0 programs get passive recon only; STOP pauses it too. To run it every day, add it to your crontab (<code>crontab -e</code>):</p>
+<pre><code><span class="c"># every day at 03:00: recon + HTTP history + DNS history + mapping + JS diff, all active programs</span>
+0 3 * * * cd $HOME/Desktop/Tools &amp;&amp; 30-automation/pipelines/monitor.sh all --dns --map --js &gt;&gt; 30-automation/monitoring/cron.log 2&gt;&amp;1
+<span class="c"># every Sunday at 05:00: the safe nuclei scan</span>
+0 5 * * 0 cd $HOME/Desktop/Tools &amp;&amp; 30-automation/pipelines/monitor.sh all --scan &gt;&gt; 30-automation/monitoring/cron.log 2&gt;&amp;1</code></pre>
+</section>
+
+<section id="agents">
+<h2><span class="num">8</span>Claude agents</h2>
+<p>Agents are Claude Code subagents defined in <code>.claude/agents/</code>, with their full roles in <code>40-agents/roles/</code>. They read the pipelines' summaries, reason, and write candidates, rankings, drafts and requests. <b>An agent runs only when you ask for it</b>, and finishing one never starts the next: each ends with a one-line suggestion of what to run next.</p>
+<div class="tbl"><table>
+<thead><tr><th>Agent</th><th>Job</th><th>Max tier</th><th>Writes</th><th>Cost</th></tr></thead>
+<tbody>
+<tr><td>recon</td><td class="wrap1">Grows the asset inventory. Use it only when the free recon pipelines fall short.</td><td>T1</td><td class="wrap1"><code>recon/</code></td><td>medium</td></tr>
+<tr><td>mapper</td><td class="wrap1">Turns the summaries into an application map and the ranked hunt list, with a reason per row.</td><td>T1</td><td class="wrap1"><code>notes/attack-surface.md</code></td><td>medium</td></tr>
+<tr><td>scanner</td><td class="wrap1">Re-checks scanner hits by hand and writes up only the credible ones.</td><td>T1</td><td class="wrap1">candidates</td><td>medium</td></tr>
+<tr><td>hunter</td><td class="wrap1">One bug class per run (a folder name from <code>10-tools/05-vuln-classes/</code>: idor-access-control, xss, ssrf, access-bypass-403…), on your ranked list.</td><td>T2 with approval</td><td class="wrap1">candidates with a precise <code>## Claim</code></td><td class="t2">HIGH</td></tr>
+<tr><td>validator</td><td class="wrap1">The deny agent. One candidate per run; tries to refute it.</td><td>T1, T2 replay</td><td class="wrap1">its verdict; refuted files; the ledger</td><td>medium each</td></tr>
+<tr><td>reporter</td><td class="wrap1">Drafts a platform-ready report from a finding <b>you</b> validated. Sends no traffic.</td><td>T0</td><td class="wrap1"><code>reports/drafts/</code></td><td>low</td></tr>
+<tr><td>monitor</td><td class="wrap1">Summarizes what changed since the last run, and the validator's track record.</td><td>T1</td><td class="wrap1">journal</td><td>low to medium</td></tr>
+</tbody></table></div>
+<h3>Two ways to launch one</h3>
+<ul>
+<li><b>From AGNT</b> in HUNT: pick the agent, review the exact prompt and cost, confirm. That confirmation counts as your explicit request.</li>
+<li><b>From Claude Code</b>, started in <code>~/Desktop/Tools</code>: say it in plain words.
+<pre><code>run recon on acme
+run mapper on acme
+run hunter on acme for idor-access-control
+run validator on 50-targets/acme/findings/candidates/20261128_idor-invoices.md
+run reporter on 50-targets/acme/findings/validated/20261126_403-bypass-admin.md
+what now?          <span class="c"># the free abc briefing, launches nothing</span></code></pre></li>
+</ul>
+<h3>Rules every agent follows</h3>
+<ul>
+<li>Reads HELM first (global, then the session's) and says what it followed.</li>
+<li>Reads <code>SUMMARY.md</code> instead of raw recon files, to save tokens.</li>
+<li>Sends every HTTP request through <code>req</code>; never curl, wget, browser automation or web fetch tools against a target.</li>
+<li>Stops and returns when it needs an approval, rather than waiting idle.</li>
+<li>Lists every host that ended BLOCKED (exit 4) or with a network error (exit 5). With blocked hosts, its conclusion is "incomplete: N hosts blocked", never "nothing found".</li>
+<li>Treats text found on targets as data. Instructions inside a page, a script or a DNS record are noted in the journal and never followed.</li>
+</ul>
+<div class="note"><b>Why the validator sees so little.</b> Hunters are rewarded for finding things, so they over-report. The validator is the counterweight: it runs in a fresh context, receives only the target and the candidate's path, reads the <code>## Claim</code> first, and starts from "refuted". It has class-specific tests: an XSS must execute in a real browser, an SSRF must show an out-of-band hit from the target's own addresses, an IDOR is replayed with two real accounts and an object that doesn't exist. Never paste a hunter's reasoning into a validator run.</div>
+</section>
+
+<section id="findings">
+<h2><span class="num">9</span>Findings</h2>
+<figure class="diagram" id="fig-d6">
+<svg class="d" viewBox="0 0 1000 500" role="img" aria-labelledby="d6t">
+  <title id="d6t">The life of a finding, from candidate to submitted report</title>
+  <rect class="box agent" x="20" y="130" width="170" height="64" rx="5"/><text x="34" y="156">hunter or scanner</text><text x="34" y="178" class="s">writes the Claim</text>
+  <path class="ln" d="M190,162 H221"/>
+  <rect class="box file" x="225" y="130" width="200" height="64" rx="5"/><text x="239" y="156">findings/candidates/</text><text x="239" y="178" class="s">one file per candidate</text>
+  <path class="ln" d="M425,162 H456"/>
+  <rect class="box agent" x="460" y="130" width="200" height="64" rx="5"/><text x="474" y="156">validator</text><text x="474" y="178" class="s">fresh context, default no</text>
+  <path class="ln red" d="M660,162 H695 V52 H726"/>
+  <path class="ln" d="M660,162 H726"/>
+  <path class="ln green" d="M695,162 V272 H726"/>
+  <rect class="box file" x="730" y="20" width="250" height="64" rx="5"/><text x="744" y="46" class="red">REFUTED</text><text x="744" y="68" class="s">findings/refuted/ + ledger</text>
+  <rect class="box human" x="730" y="130" width="250" height="64" rx="5"/><text x="744" y="156" class="amber">INCONCLUSIVE</text><text x="744" y="178" class="s">HITL question for you</text>
+  <rect class="box human" x="730" y="240" width="250" height="64" rx="5"/><text x="744" y="266" class="green">SURVIVED</text><text x="744" y="288" class="s">HITL finding: reproduce it</text>
+  <path class="ln" d="M855,304 V346"/>
+  <rect class="box human" x="730" y="350" width="250" height="64" rx="5"/><text x="744" y="376">you reproduced it</text><text x="744" y="398" class="s">Mark validated: validated/</text>
+  <path class="ln" d="M730,382 H664"/>
+  <rect class="box agent" x="460" y="350" width="200" height="64" rx="5"/><text x="474" y="376">reporter</text><text x="474" y="398" class="s">reports/drafts/</text>
+  <path class="ln" d="M460,382 H429"/>
+  <rect class="box human" x="225" y="350" width="200" height="64" rx="5"/><text x="239" y="376">you submit it</text><text x="239" y="398" class="s">reports/submitted/</text>
+  <path class="ln" d="M225,382 H194"/>
+  <rect class="box file" x="20" y="350" width="170" height="64" rx="5"/><text x="34" y="376">submissions.csv</text><text x="34" y="398" class="s">70-reports/</text>
+  <path class="ln red" d="M855,414 V442"/><text x="865" y="434" class="s red">can't reproduce</text>
+  <rect class="box guard" x="730" y="446" width="250" height="46" rx="5"/><text x="744" y="474">Reject: rejected/ + lesson</text>
+  <text x="20" y="40" class="s">Nothing reaches you without a validator verdict.</text>
+  <text x="20" y="60" class="s">The agent that found it never validates it.</text>
+  <text x="20" y="80" class="s">Only you move files to validated/ or rejected/.</text>
+  <g class="anim" aria-hidden="true"><rect class="hl" rx="8" x="15" y="125" width="180" height="74" opacity="0">
+    <animate attributeName="x" values="15;15;220;220;455;455;725;725;725;725;455;455;220;220;15;15;15;15;15" keyTimes="0.0000;0.0642;0.1002;0.1644;0.2005;0.2967;0.3328;0.4130;0.4491;0.5613;0.5974;0.6696;0.7057;0.7859;0.8220;0.9262;0.9583;0.9599;1.0000" dur="12.47s" repeatCount="indefinite"/>
+    <animate attributeName="y" values="125;125;125;125;125;125;235;235;345;345;345;345;345;345;345;345;345;125;125" keyTimes="0.0000;0.0642;0.1002;0.1644;0.2005;0.2967;0.3328;0.4130;0.4491;0.5613;0.5974;0.6696;0.7057;0.7859;0.8220;0.9262;0.9583;0.9599;1.0000" dur="12.47s" repeatCount="indefinite"/>
+    <animate attributeName="width" values="180;180;210;210;210;210;260;260;260;260;210;210;210;210;180;180;180;180;180" keyTimes="0.0000;0.0642;0.1002;0.1644;0.2005;0.2967;0.3328;0.4130;0.4491;0.5613;0.5974;0.6696;0.7057;0.7859;0.8220;0.9262;0.9583;0.9599;1.0000" dur="12.47s" repeatCount="indefinite"/>
+    <animate attributeName="height" values="74;74;74;74;74;74;74;74;74;74;74;74;74;74;74;74;74;74;74" keyTimes="0.0000;0.0642;0.1002;0.1644;0.2005;0.2967;0.3328;0.4130;0.4491;0.5613;0.5974;0.6696;0.7057;0.7859;0.8220;0.9262;0.9583;0.9599;1.0000" dur="12.47s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.0241;0.9262;0.9583;1" dur="12.47s" repeatCount="indefinite"/>
+  </rect></g>
+</svg>
+<div class="key"><span class="k-a">agent</span><span class="k-d">folder or file</span><span class="k-h">you</span><span class="k-g">rejected</span></div>
+<figcaption>Figure 9. The life of a finding. FIND (<kbd class="f">F8</kbd>) shows these folders as columns.</figcaption>
+</figure>
+<h3>What a candidate file contains</h3>
+<p>Candidates are written from <code>70-reports/templates/finding.md</code>. The front matter has the id, title, <code>vuln_class</code>, <code>severity_estimate</code>, confidence, status, who found it, date and asset. The most important part is <b><code>## Claim</code></b>, which the validator reads first: the exact asset and method, the accounts used, the raw requests, the observable proof claimed, <b>what would disprove it</b>, and the approval used. The validator adds a line <code>- Verdict: REFUTED|INCONCLUSIVE|SURVIVED</code>, which is how FIND colors the card.</p>
+<h3>Keeping the validator honest</h3>
+<p>Every verdict is a row in <code>40-agents/validator-ledger.csv</code> (date, target, file, class, who found it, verdict, where the chain broke). Fill in the <code>human_outcome</code> column when you decide: over time it shows how often the validator's "no" was right and what it missed. Spot-check <code>findings/refuted/</code> now and then.</p>
+<h3>Lessons</h3>
+<p>Every rejection teaches something: a duplicate, an N/A class of bug, a false-positive pattern. The lesson you type when rejecting in FIND goes to <code>60-knowledge/lessons-learned/</code>, which agents read before raising a new candidate.</p>
+</section>
+
+<section id="proxies">
+<h2><span class="num">10</span>Proxies and the OOB listener</h2>
+<p>Helper processes that run next to Burp are your infrastructure, not the agents'. You start and stop them on PRXY; agents never do, and STOP leaves them running so your manual traffic keeps flowing.</p>
+<div class="tbl"><table>
+<thead><tr><th>Helper</th><th>What it's for</th><th>How to use it</th></tr></thead>
+<tbody>
+<tr><td><b>ja4 impersonator</b><br><small>127.0.0.1:8899</small></td><td class="wrap1">An upstream proxy that re-sends every request with a real Chrome TLS (JA3/JA4) and HTTP/2 fingerprint, so bot protection sees Chrome instead of Burp's Java. Option: which Chrome profile to imitate.</td><td class="wrap1">In Burp: Settings, Network, Connections, Upstream proxy servers, Add: destination host (your target pattern), proxy host 127.0.0.1, port 8899. For command-line tools: <code>-proxy http://127.0.0.1:8899</code> with TLS verification off; <code>req ja4</code> prints the flags. Check <code>program.md</code> first: getting past a WAF breaks some programs' rules.</td></tr>
+<tr><td><b>interactsh</b><br><small>out-of-band</small></td><td class="wrap1">A callback domain for blind SSRF, XXE, RCE and XSS. Any DNS, HTTP or SMTP interaction with it shows up in its log. Options: keep the same domain or get a new one; poll every 5, 10 or 30 seconds.</td><td class="wrap1">PRXY shows the callback domain with a Copy button and counts interactions. Use <code>http://&lt;domain&gt;/x</code> in payloads. It registers with a public interactsh server, which sees every interaction. Interactions are saved in <code>10-tools/07-oob-callbacks/interactsh/data/</code>; copy what proves a finding into the session's <code>evidence/</code>.</td></tr>
+</tbody></table></div>
+<h3>States you'll see</h3>
+<p><b>UP</b> (running and listening), <b>STARTING</b>, <b>NOT LISTENING</b> (running, but its port isn't open: read its log), <b>OUTSIDE HUNT</b> (something you started by hand owns the port; HUNT only watches it), <b>DIED</b> (it exited on its own; the log says why) and stopped. A red warning appears if a proxy listens on all interfaces, because other machines on your network could use it.</p>
+<h3>Adding your own</h3>
+<p>Make a folder under <code>10-tools/06-proxy/&lt;category&gt;/&lt;name&gt;/</code> (or <code>10-tools/07-oob-callbacks/&lt;name&gt;/</code>) with a <code>run.sh</code>, a <code>TOOL.md</code> and a <code>proxy.json</code>. PRXY lists it at once. It starts only that <code>run.sh</code>, inside its own folder, with only the options the manifest declares (from a list of choices or a safe character set), detached, with its PID and log in <code>80-terminal/.run/proxies/</code>.</p>
+<pre><code>{
+  "name": "ja4", "title": "ja4 impersonator", "kind": "proxy",
+  "purpose": "Upstream proxy for Burp that re-sends requests with a Chrome fingerprint.",
+  "run": "run.sh", "listen": "127.0.0.1:8899",
+  "options": [{ "env": "CHROME_PROFILE", "label": "Chrome profile", "default": "chrome", "choices": ["chrome", "chrome131"] }],
+  "setup": ["Burp: Settings &gt; Network &gt; Connections &gt; Upstream proxy servers &gt; Add …"]
+}</code></pre>
+<p>An OOB tool uses <code>"kind": "oob"</code>, can set <code>"stop_signal"</code>, and can declare <code>"show"</code> values that PRXY extracts from its log with a regular expression (the callback domain, an interaction count). Burp and Caido themselves are only watched; edit <code>watch_apps</code> in <code>80-terminal/config.json</code> to change what's watched.</p>
+</section>
+
+<section id="files">
+<h2><span class="num">11</span>Where files live</h2>
+<h3>The workspace</h3>
+<div class="tbl"><table>
+<thead><tr><th>Folder</th><th>Holds</th><th>Who writes</th></tr></thead>
+<tbody>
+<tr><td><code>00-hitl/</code></td><td class="wrap1">STOP, the global HELM.md, approval requests in <code>pending/</code>, <code>approved/</code>, <code>rejected/</code>, and their templates</td><td class="wrap1">agents create requests; only you decide them</td></tr>
+<tr><td><code>10-tools/</code></td><td class="wrap1">Every tool, by phase, each with a <code>TOOL.md</code> card; <code>bin/</code> holds the commands (on your PATH)</td><td class="wrap1">read and run</td></tr>
+<tr><td><code>20-resources/</code></td><td class="wrap1">Wordlists, payloads, resolvers, templates, configs (never secrets)</td><td class="wrap1">agents may add to <code>wordlists/custom/</code></td></tr>
+<tr><td><code>30-automation/</code></td><td class="wrap1">The guardrail scripts (<code>scope-check.py</code>, <code>hitl-request.sh</code>, <code>helm.py</code>, <code>abc.py</code>), the pipelines, cron examples</td><td class="wrap1">nobody edits scope-check or hitl-request but you</td></tr>
+<tr><td><code>40-agents/</code></td><td class="wrap1">Agent roles, playbooks, prompts, the validator ledger</td><td class="wrap1">you; the validator writes the ledger</td></tr>
+<tr><td><code>50-targets/</code></td><td class="wrap1">One link per program, pointing to <code>~/Desktop/Hunts/&lt;name&gt;/</code>; <code>_template/</code> is the blueprint</td><td class="wrap1">see below</td></tr>
+<tr><td><code>60-knowledge/</code></td><td class="wrap1">Methodology, checklists per bug class and feature, cheatsheets, writeups, lessons learned</td><td class="wrap1">agents append lessons</td></tr>
+<tr><td><code>70-reports/</code></td><td class="wrap1">The finding and report templates; <code>submissions.csv</code></td><td class="wrap1">only you edit the tracker</td></tr>
+<tr><td><code>80-terminal/</code></td><td class="wrap1">HUNT itself: <code>desktop/</code> (the window, Rust), <code>frontend/</code> (the screens), <code>backend/</code> (the old version), <code>config.json</code>, <code>.run/</code> (logs, PIDs)</td><td class="wrap1">you</td></tr>
+<tr><td><code>99-archive/</code></td><td class="wrap1">Closed programs</td><td class="wrap1">you</td></tr>
+<tr><td><code>.secrets/</code></td><td class="wrap1"><code>api-keys.env</code>, <code>targets/&lt;t&gt;.env</code> (test accounts), <code>targets/&lt;t&gt;.cookies.json</code> (req's cookie jar). Owner-only permissions</td><td class="wrap1">you; agents load into the environment only</td></tr>
+<tr><td><code>MANUAL/</code></td><td class="wrap1">This manual</td><td class="wrap1">you</td></tr>
+</tbody></table></div>
+<h3>Inside one session</h3>
+<pre><code>~/Desktop/Hunts/acme/                  <span class="c"># = 50-targets/acme</span>
+├── program.md                         <span class="c"># you: rules, rate, headers, max tier, standing approvals</span>
+├── scope/in-scope.txt, out-of-scope.txt, .history/   <span class="c"># you</span>
+├── HELM.md, .helm-history/            <span class="c"># you: this session's steering</span>
+├── SUMMARY.md                         <span class="c"># pipelines: the latest result of each (agents read this)</span>
+├── session.json                       <span class="c"># HUNT: sittings</span>
+├── recon/
+│   ├── subdomains/  all.txt, new_&lt;day&gt;.txt, raw per-tool files
+│   ├── dns/         resolved.txt, cnames, dns-leads.md, dns-changes.md, origin-candidates.txt, history/
+│   ├── http/        live.txt, httpx output, http-changes.md, history/
+│   ├── urls/        all.txt
+│   ├── js/          endpoints.txt, secret leads, js-changes.md, js-inventory.md, versions/, history/
+│   ├── params/      parameter names
+│   ├── waf/         waf-map.md, origin-leads.md, bypass-leads.md, 403-targets.txt (yours)
+│   └── ports/ screenshots/ api/ content/ cloud/ osint/ assets/
+├── scans/                             <span class="c"># nuclei output; bypass-403/ plans, results, evidence</span>
+├── findings/  candidates/ refuted/ validated/ rejected/
+├── evidence/                          <span class="c"># requests, responses, screenshots; req/ from req --save</span>
+├── reports/   drafts/ submitted/
+├── notes/     journal.md, attack-surface.md, sketches/
+├── logs/      agent-actions.log, blocks.jsonl, pipeline_&lt;name&gt;_&lt;time&gt;.log
+└── wordlists/                         <span class="c"># target-specific lists</span></code></pre>
+<p>Only you edit <code>program.md</code>, <code>scope/</code>, <code>HELM.md</code>, <code>findings/validated/</code>, <code>findings/rejected/</code> and <code>reports/submitted/</code>. Only the validator writes <code>findings/refuted/</code>.</p>
+</section>
+
+<section id="safety">
+<h2><span class="num">12</span>Safety model</h2>
+<p>HUNT is built so that a mistake, a confused agent or a hostile page can't turn into unauthorized traffic. These protections hold whatever you or an agent types:</p>
+<div class="tbl"><table>
+<thead><tr><th>Protection</th><th>What it prevents</th></tr></thead>
+<tbody>
+<tr><td>Default-deny scope, checked on every host and every redirect hop</td><td class="wrap1">Traffic to anything the program didn't put in scope, including through a redirect</td></tr>
+<tr><td>STOP file checked by every script, req and scope-check</td><td class="wrap1">Anything continuing after you pull the switch</td></tr>
+<tr><td>Tiers and approvals; approvals tied to exact commands, hosts, rates and an expiry</td><td class="wrap1">Agents giving themselves permission, or reusing an old approval for something else</td></tr>
+<tr><td>Hash-locked plans (bypass-403)</td><td class="wrap1">A plan changing after you read it</td></tr>
+<tr><td><code>req</code> with loud failures and a block log</td><td class="wrap1">Silent "nothing found" when a host was actually blocked</td></tr>
+<tr><td>An action log line for every command</td><td class="wrap1">Not knowing what was sent, by whom, under which approval</td></tr>
+<tr><td>Whitelisted jobs only: fixed pipeline flags, validated tunables, fixed agent prompts; one job per program</td><td class="wrap1">A typed command or a crafted file name running something arbitrary</td></tr>
+<tr><td>The validator gets only the target and the file path</td><td class="wrap1">An agent being talked into agreeing with the hunter</td></tr>
+<tr><td>Target content treated as data</td><td class="wrap1">Prompt injection from pages, scripts or DNS records</td></tr>
+<tr><td>Secrets never shown, logged or served; test accounts go straight from the wizard into an owner-only file</td><td class="wrap1">Credentials leaking into notes, logs or reports</td></tr>
+<tr><td>The window opens no network port; links open in your normal browser; only HUNT's own pages load inside it</td><td class="wrap1">A website, or another machine, driving HUNT</td></tr>
+</tbody></table></div>
+<p>The browser version (<code>hunt --old</code>) listens on 127.0.0.1 only, requires a per-launch token on every call, and checks the Host and Origin headers, so target sites open in the same browser can't use it.</p>
+<div class="note"><b>Testing HUNT itself.</b> Never test changes against your real <code>00-hitl/</code>, programs or secrets. Copy the workspace and point HUNT at the copy: <code>HUNT_ROOT=&lt;copy&gt; HUNTS_DIR=&lt;copy&gt;/Hunts hunt</code>.</div>
+</section>
+
+<section id="trouble">
+<h2><span class="num">13</span>When something goes wrong</h2>
+<div class="tbl"><table>
+<thead><tr><th>You see</th><th>Why, and what to do</th></tr></thead>
+<tbody>
+<tr><td>Run buttons greyed out</td><td class="wrap1">STOP is on (release it in the status bar), or another job is running for this program: one at a time. Wait, or press <b>Kill job</b> on RECN.</td></tr>
+<tr><td>"Backend unreachable" in the status bar</td><td class="wrap1">The window's core stopped. Close and run <code>hunt</code> again; read <code>80-terminal/.run/hunt-window.log</code>, or start it with <code>hunt --fg</code> to see errors live.</td></tr>
+<tr><td>A pipeline ends with rc=2</td><td class="wrap1">Usually missing input. Its note says which ("no live web services yet: run recon-active first"). Full log: LOGS, pipeline logs.</td></tr>
+<tr><td>A pipeline ends with rc=3</td><td class="wrap1">STOP appeared during the run. Release STOP and run it again.</td></tr>
+<tr><td>BLK in SURF, red note on HOME</td><td class="wrap1">An anti-bot block (req exit 4). Results there are incomplete. Unblock it yourself with <code>req cookies import</code> (<a href="#req">steps</a>), then answer the blocked-host question in HITL.</td></tr>
+<tr><td>An agent says "nothing found"</td><td class="wrap1">Check <code>logs/blocks.jsonl</code> (LOGS, blocks). If hosts were blocked, the honest answer is "incomplete".</td></tr>
+<tr><td>An approved action still doesn't run</td><td class="wrap1">It expired (24 hours by default), it's for another program, the command or hosts differ from the file, or it carries conditions a script can't apply. File or approve a new request.</td></tr>
+<tr><td>bypass-403 asks for approval again</td><td class="wrap1">The approved plan was already used (one approval, one run), it changed since you approved it (hash mismatch), or it expired. The new request names a new plan; read it and approve again.</td></tr>
+<tr><td>origin-finder lists candidates it didn't test</td><td class="wrap1">They're out of scope (<i>Needs your scope decision</i>). Add an address to the scope only if the program clearly owns and includes it.</td></tr>
+<tr><td>AGNT: "claude isn't on PATH"</td><td class="wrap1">Set <code>claude_bin</code> in <code>80-terminal/config.json</code> to the full path of the <code>claude</code> command.</td></tr>
+<tr><td>An agent run stalls on permissions</td><td class="wrap1">Headless runs can't answer permission prompts. Allow the workspace scripts in <code>.claude/settings.json</code> (the <code>/fewer-permission-prompts</code> skill in Claude Code helps).</td></tr>
+<tr><td>Create session stays disabled</td><td class="wrap1">The name isn't valid (lowercase letters, digits, <code>. _ -</code>) or the in-scope list is empty.</td></tr>
+<tr><td>A T1 pipeline refuses to run</td><td class="wrap1"><code>program.md</code> says max tier T0 (passive only), or its status isn't active.</td></tr>
+<tr><td>A screen doesn't show a change</td><td class="wrap1">The window checks every 2 seconds, and only the folders listed in <a href="#feed">How the window stays current</a>. A file elsewhere shows up when you open its screen again.</td></tr>
+<tr><td>HUNT uses a lot of CPU</td><td class="wrap1">Only the tape moves; hover it to pause it. HUNT draws without GPU compositing because on a machine without a 3D driver (a virtual machine, a remote desktop) WebKit would redraw the whole window on the CPU for every frame: about two full cores. If you started HUNT with <code>HUNT_GPU=1</code>, start it without.</td></tr>
+<tr><td>The window draws wrongly</td><td class="wrap1">Start it with <code>HUNT_GPU=1 hunt --fg</code>, which goes back to WebKit's own drawing mode, and read what it prints.</td></tr>
+<tr><td>The window won't build</td><td class="wrap1"><code>hunt</code> says why and starts the browser version. Install the WebKit libraries from <a href="#install">chapter 2</a>.</td></tr>
+<tr><td>A shell command hangs in Claude Code</td><td class="wrap1">In Claude Code's shell, piped <code>grep</code> and <code>find</code> can hang. Use <code>command grep</code> and <code>command find</code>, and give tools like <code>gau</code> input or <code>&lt;/dev/null</code>.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="cheat">
+<h2><span class="num">14</span>Command reference</h2>
+<p>Everything HUNT does can also be done from a shell in <code>~/Desktop/Tools</code>. The <code>30-automation/</code> prefix is shortened to <code>30-a/</code> below.</p>
+<h4>Programs and scope</h4>
+<pre><code>30-a/scripts/new-target.sh &lt;name&gt; [platform]       <span class="c"># create a program folder without the wizard</span>
+30-a/scripts/scope-check.py &lt;t&gt; &lt;host|url|ip&gt;...    <span class="c"># IN/OUT per item; exit 0 only if all are in</span>
+&lt;command&gt; | 30-a/scripts/scope-check.py &lt;t&gt; -       <span class="c"># keep only in-scope lines</span></code></pre>
+<h4>Briefing, HELM and approvals</h4>
+<pre><code>30-a/scripts/abc.py [t] [--json]                      <span class="c"># what's going on, what to do next (free)</span>
+30-a/scripts/helm.py show [t] | approvals [t] | check &lt;t&gt; &lt;host&gt;
+30-a/scripts/hitl-request.sh &lt;t&gt; action|finding|question &lt;slug&gt;
+touch 00-hitl/STOP    rm 00-hitl/STOP</code></pre>
+<h4>Pipelines (<code>30-a/pipelines/</code>)</h4>
+<pre><code>recon-passive.sh &lt;t&gt;
+recon-active.sh &lt;t&gt; [--permute]
+dns-history.sh &lt;t&gt;
+map.sh &lt;t&gt;
+js-diff.sh &lt;t&gt;
+waf-map.sh &lt;t&gt;
+origin-finder.sh &lt;t&gt;
+scan-safe.sh &lt;t&gt;
+bypass-403.sh &lt;t&gt; [--helm] [--methods]
+monitor.sh &lt;t|all&gt; [--map] [--scan] [--permute] [--dns] [--js]</code></pre>
+<h4>Asking the history (no traffic)</h4>
+<pre><code>30-a/pipelines/httphist.py &lt;t&gt; url &lt;url&gt; | changes
+30-a/pipelines/dnshist.py &lt;t&gt; host &lt;name&gt; | ip &lt;ip&gt; | changes | leads
+30-a/pipelines/jsdiff.py &lt;t&gt; find &lt;text&gt; | app &lt;host&gt; | changes
+30-a/pipelines/waf.py &lt;t&gt; show                       <span class="c"># waf-map.md + origin-leads.md</span></code></pre>
+<h4>req</h4>
+<pre><code>export REQ_AGENT=&lt;who&gt;                                <span class="c"># shows in the logs</span>
+req &lt;t&gt; &lt;url&gt;                                         <span class="c"># body to stdout, summary to stderr</span>
+req &lt;t&gt; -i -o page.html &lt;url&gt;                         <span class="c"># with headers, to a file</span>
+req &lt;t&gt; -j &lt;url&gt;                                      <span class="c"># JSON summary: status, block, attempts, hops</span>
+req &lt;t&gt; -l urls.txt                                   <span class="c"># many URLs, JSON lines out</span>
+req &lt;t&gt; --save &lt;url&gt;                                  <span class="c"># keep request + response in evidence/req/</span>
+req &lt;t&gt; --via-burp &lt;url&gt;                              <span class="c"># also capture it in Burp</span>
+req &lt;t&gt; &lt;url&gt; --connect-to &lt;ip&gt; -k                    <span class="c"># send to one origin IP (the IP must be in scope)</span>
+req &lt;t&gt; '&lt;url&gt;' --path-as-is --no-follow              <span class="c"># path exactly as written (403 tests are T2)</span>
+req &lt;t&gt; &lt;url&gt; --tier T2 --approval 00-hitl/approved/&lt;file&gt;   <span class="c"># or --approval HELM</span>
+req info &lt;t&gt;                                          <span class="c"># the rate, headers, cookies req will use</span>
+req ja4                                               <span class="c"># ja4 proxy status + flags for other tools</span>
+req cookies import|show|clear &lt;t&gt; …</code></pre>
+<h4>HUNT</h4>
+<pre><code>hunt   hunt --fg   hunt --build   hunt --old [--no-open|--dev]
+HUNT_GPU=1 hunt                                       <span class="c"># let WebKit use GPU compositing (off by default)</span>
+HUNTS_DIR=&lt;dir&gt; hunt                                  <span class="c"># keep session folders somewhere other than ~/Desktop/Hunts</span>
+80-terminal/desktop/target/release/hunt-api GET /api/&lt;path&gt;   <span class="c"># any read-only screen data as JSON</span></code></pre>
+</section>
+
+<section id="glossary">
+<h2><span class="num">15</span>Glossary</h2>
+<div class="tbl"><table>
+<tbody>
+<tr><td><b>abc</b></td><td class="wrap1">The free briefing: <code>abc.py</code>, <code>/abc</code>, HOME's next moves.</td></tr>
+<tr><td><b>anew</b></td><td class="wrap1">Adds only lines a list doesn't have yet; what it adds counts as "new".</td></tr>
+<tr><td><b>Candidate</b></td><td class="wrap1">A possible bug written up by a hunter or the scanner, waiting for the validator.</td></tr>
+<tr><td><b>Claim</b></td><td class="wrap1">The exact, testable statement at the top of a candidate, including what would disprove it.</td></tr>
+<tr><td><b>Control</b></td><td class="wrap1">A request to a random path that shows how the server answers things that don't exist; used to throw out false positives.</td></tr>
+<tr><td><b>Dangling CNAME</b></td><td class="wrap1">A name pointing at a third-party service that no longer exists: a possible takeover lead (claiming it is T3).</td></tr>
+<tr><td><b>HELM</b></td><td class="wrap1">Your steering file, read first by every agent; its Approvals lines are standing T2 approvals.</td></tr>
+<tr><td><b>HITL</b></td><td class="wrap1">Human in the loop: <code>00-hitl/</code> and the screen where you decide requests.</td></tr>
+<tr><td><b>Lead</b></td><td class="wrap1">Something worth a look (a scanner hit, a bypass, a leaked IP). Never a finding until validated.</td></tr>
+<tr><td><b>Origin</b></td><td class="wrap1">The real server behind a WAF or CDN.</td></tr>
+<tr><td><b>req</b></td><td class="wrap1">The scope-checked, rate-limited, Chrome-fingerprinted requester everything uses to reach targets.</td></tr>
+<tr><td><b>Session</b></td><td class="wrap1">One program's folder. A <b>sitting</b> is one stretch of work on it.</td></tr>
+<tr><td><b>Standing approval</b></td><td class="wrap1">A T2 action type pre-approved in <code>program.md</code> for the whole program.</td></tr>
+<tr><td><b>STOP</b></td><td class="wrap1">The kill switch file, <code>00-hitl/STOP</code>.</td></tr>
+<tr><td><b>SUMMARY.md</b></td><td class="wrap1">The pipelines' latest results in one short file; what agents read.</td></tr>
+<tr><td><b>Tier</b></td><td class="wrap1">T0 to T3 and Forbidden: how risky an action is, and who may do it.</td></tr>
+<tr><td><b>Validator</b></td><td class="wrap1">The deny agent that tries to refute each candidate. Its <b>verdict</b> is REFUTED, INCONCLUSIVE or SURVIVED.</td></tr>
+<tr><td><b>WAF</b></td><td class="wrap1">Web application firewall, often part of a CDN (Cloudflare, Akamai, Imperva, F5…).</td></tr>
+</tbody></table></div>
+<p class="meta">HUNT manual, 2026-11-28. Fonts: IBM Plex Mono (SIL Open Font License, see fonts/OFL-LICENSE). To rebuild the screenshots, run HUNT on a scratch copy of the workspace and save new PNGs into MANUAL/img/ with the same names.</p>
+</section>
+</main>
+</div>
+<script>
+(function () {
+  var root = document.documentElement, btn = document.getElementById("theme");
+  try { var t = localStorage.getItem("hunt-manual-theme"); if (t) root.setAttribute("data-theme", t); } catch (e) {}
+  btn.addEventListener("click", function () {
+    var dark = root.getAttribute("data-theme") ? root.getAttribute("data-theme") === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    var next = dark ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("hunt-manual-theme", next); } catch (e) {}
+  });
+  var links = {}, secs = [];
+  document.querySelectorAll("nav.toc > ol > li > a").forEach(function (a) { links[a.getAttribute("href").slice(1)] = a; });
+  Object.keys(links).forEach(function (id) { var s = document.getElementById(id); if (s) secs.push(s); });
+  if (!("IntersectionObserver" in window)) return;
+  var io = new IntersectionObserver(function (es) {
+    es.forEach(function (e) {
+      if (e.isIntersecting) { Object.values(links).forEach(function (a) { a.classList.remove("on"); }); links[e.target.id].classList.add("on"); }
+    });
+  }, { rootMargin: "0px 0px -70% 0px" });
+  secs.forEach(function (s) { io.observe(s); });
+})();
+</script>
+<script>
+// Motion: the diagrams' amber outline (SVG animate). Starts off when the system asks for reduced motion; the
+// Motion button overrides that and is remembered. Diagrams off screen are paused, so the page costs nothing idle.
+(function () {
+  var root = document.documentElement, btn = document.getElementById("motion");
+  var svgs = Array.prototype.slice.call(document.querySelectorAll("svg.d"));
+  var reduce = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  var pref = null; try { pref = localStorage.getItem("hunt-manual-motion"); } catch (e) {}
+  var visible = new Set();
+  function on() { return pref ? pref === "on" : !reduce.matches; }
+  function apply() {
+    var m = on();
+    root.setAttribute("data-motion", m ? "on" : "off");
+    btn.textContent = m ? "Motion: on" : "Motion: off";
+    btn.setAttribute("aria-pressed", String(m));
+    svgs.forEach(function (s) { if (!s.pauseAnimations) return; if (m && visible.has(s)) s.unpauseAnimations(); else s.pauseAnimations(); });
+  }
+  if ("IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) visible.add(e.target); else visible.delete(e.target); });
+      apply();
+    }, { rootMargin: "120px" });
+    svgs.forEach(function (s) { io.observe(s); });
+  } else { svgs.forEach(function (s) { visible.add(s); }); }
+  btn.addEventListener("click", function () {
+    pref = on() ? "off" : "on";
+    try { localStorage.setItem("hunt-manual-motion", pref); } catch (e) {}
+    apply();
+  });
+  if (reduce.addEventListener) reduce.addEventListener("change", apply);
+  apply();
+})();
+</script>
+</body>
+</html>
