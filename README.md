@@ -9,6 +9,19 @@ pipelines, `req`, HELM rules). **[docs/CONNECTING.md](docs/CONNECTING.md)** says
 around it, what it writes, and how to install and check it. The full manual with screenshots and diagrams is in the
 workspace, at `MANUAL/index.html`. This README is the short version.
 
+![The HUNT window in its four-pane layout (HOME, RECN, SURF and HITL), with numbered parts](docs/img/hunt-window.png)
+
+1. **Status bar:** the open session, requests waiting on you, anti-bot blocks, active HELM approvals, proxies up,
+   running jobs and the clock. Click HELM or Proxies to open their screen.
+2. **STOP:** the kill switch. Creates `00-hitl/STOP` and kills every running job.
+3. **Event tape:** what just happened (new hosts, blocks, waiting requests, new candidates, finished runs). Click an
+   item to open the screen that explains it; hover to pause.
+4. **Function keys:** one per screen. The left group works without a session, the right group needs one.
+5. **Layout:** one, two or four panes, remembered for each session.
+6. **Pane header:** choose which screen this pane shows. The focused pane is blue; keys and commands act on it.
+7. **Pane body:** the screen itself.
+8. **Command line:** type a command (`SURF`, `RUN map`…) and press Enter. Answers and errors appear at its right end.
+
 ```bash
 hunt                   # = 80-terminal/run.sh: opens the HUNT window (rebuilds screens/binary if the code changed).
                        #   It runs detached: close the terminal whenever you like. Log: .run/hunt-window.log
