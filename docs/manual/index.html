@@ -961,6 +961,7 @@ After creating, HUNT reads the files back through the same code the guardrails u
 <tr><td>reporter</td><td class="wrap1">Drafts a platform-ready report from a finding <b>you</b> validated. Sends no traffic.</td><td>T0</td><td class="wrap1"><code>reports/drafts/</code></td><td>low</td></tr>
 <tr><td>monitor</td><td class="wrap1">Summarizes what changed since the last run, and the validator's track record.</td><td>T1</td><td class="wrap1">journal</td><td>low to medium</td></tr>
 </tbody></table></div>
+<p><b>Vulnerability intel.</b> SecurityContext, ProjectDiscovery's free index of CVEs, packages, products and public GitHub repos, answers questions like "which advisories for this fingerprinted version are being exploited?". You use it with no AI at all: <code>secctx product apache:tomcat@9.0.30</code>, <code>secctx cve CVE-2021-44228</code> or <code>secctx repo org/name</code> in a terminal (card in <code>10-tools/01-recon-passive/vuln-intel/securitycontext/</code>). Every agent can call the same lookups as MCP tools (AGENTS.md §12). Nothing reaches the target, but ProjectDiscovery sees what you look up, and a scan of a repo it doesn't have makes that result public.</p>
 <h3>Two ways to launch one</h3>
 <ul>
 <li><b>From AGNT</b> in HUNT: pick the agent, review the exact prompt and cost, confirm. That confirmation counts as your explicit request.</li>
