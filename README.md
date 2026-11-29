@@ -7,8 +7,8 @@ launch Claude agents, and hit STOP.
 HUNT lives in the workspace as `<workspace>/80-terminal` and calls the workspace's own scripts (scope check, briefing,
 pipelines, `req`, HELM rules). **[docs/CONNECTING.md](docs/CONNECTING.md)** says where to put it, what it expects
 around it, what it writes, and how to install and check it. The full manual, with screenshots and animated diagrams,
-is **[docs/manual/index.html](docs/manual/index.html)**: open it in a browser (GitHub only shows its source). This
-README is the short version.
+is online at **https://juanfernandosalazarserrano.github.io/HUNT/manual/** (source: `docs/manual/index.html`, which
+also opens offline in any browser). This README is the short version.
 
 ![The HUNT window in its four-pane layout (HOME, RECN, SURF and HITL), with numbered parts](docs/img/hunt-window.png)
 
