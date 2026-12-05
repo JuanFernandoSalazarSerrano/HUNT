@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from .paths import ROOT, inside, json_lines, programmd_mod, read_text, rel_root, scope_mod, tail_text, tdir
-from .sessions import event
+from .sessions import META_LOCK, event
 
 LISTS = {
     "subdomains": "recon/subdomains/all.txt",
@@ -169,13 +169,15 @@ def program_get(name: str) -> dict:
 
 
 def program_put(name: str, body: dict) -> dict:
+    """Fields, test accounts (never logged) and "Ignore for now" items (session.json, so under its lock)."""
     pm = programmd_mod()
     try:
-        r = pm.write(tdir(name), body)
+        with META_LOCK:
+            r = pm.write(tdir(name), body)
     except pm.Bad as e:
         raise HTTPException(e.code, str(e))
-    if r["changed"]:
-        event(name, f"changed {', '.join(r['changed'])} in program.md (SCOP)")
+    for e in r.get("events", []):
+        event(name, e)
     return r
 
 

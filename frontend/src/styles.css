@@ -322,8 +322,8 @@ table.t tr.sel td { background: var(--sel); }
 .scop-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr); gap: 12px; flex: 1; min-height: 0; }
 @container (max-width: 760px) { .scop-grid { grid-template-columns: minmax(0, 1fr); } }
 .scop-left { min-height: 0; overflow: auto; }
-.pform { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; align-items: start; }
-.pform .wide, .pform-wrap > label.f.wide { grid-column: 1 / -1; }
+.pform { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px 14px; align-items: start; }
+.pform .wide, .pform-wrap > .f.wide { grid-column: 1 / -1; }
 .pform-wrap h3 { border-bottom: 1px solid var(--rule); padding-bottom: 2px; }
 .pform-wrap textarea.in { width: 100%; resize: vertical; font-family: inherit; }
 .hl-field { outline: 2px solid var(--amber); outline-offset: 3px; }
@@ -333,6 +333,20 @@ table.t tr.sel td { background: var(--sel); }
 .check .lv { flex: 0 0 34px; }
 .check .btn { flex: none; }
 .pform-wrap .in::placeholder { color: #4d4d4d; font-style: italic; }
+/* one item of the Program form: its header (label + "Ignore for now"), the control, the hints */
+div.f { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+div.f > * { color: var(--value); }
+div.f > .fh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; color: var(--amber); }
+div.f .hint { color: var(--muted); }
+.ig { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; color: var(--muted); font-size: 11px; white-space: nowrap; flex: none; }
+.ig:hover { color: var(--soft); }
+.ig input { margin: 0; }
+div.f.ignored > .fh > span:first-child { color: var(--muted); }
+div.f.ignored > .fh .ig { color: var(--key); }
+div.f.ignored > :not(.fh):not(.hint) { opacity: .5; }
+.check.ignored { opacity: .7; border-color: var(--rule); background: none; } .check.ignored .lv { color: var(--muted); }
+.acc { flex-wrap: wrap; gap: 6px 10px; }
+.acc .in { width: 190px; }
 .check .lv { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; }
 .check.red { border-color: var(--down); background: #160302; } .check.red .lv { color: var(--down); }
 .check.yellow { border-color: var(--key); } .check.yellow .lv { color: var(--key); }

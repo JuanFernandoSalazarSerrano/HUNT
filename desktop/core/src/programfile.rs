@@ -109,9 +109,7 @@ pub fn errors(w: &Wizard) -> Vec<String> {
     if !crate::re!(r"^[A-Za-z0-9._-]+$").is_match(plat) {
         e.push("platform must be [A-Za-z0-9._-]".into());
     }
-    if !w.in_scope.iter().any(|x| !x.split('#').next().unwrap_or("").trim().is_empty()) {
-        e.push("in-scope list is empty: nothing could ever run".into());
-    }
+    // an empty in-scope list is allowed (add hosts later in SCOP): scope-check refuses everything until then
     e
 }
 
@@ -268,5 +266,14 @@ mod tests {
     fn env_file() {
         let a = vec![Account { label: "a!".into(), user: "u".into(), password: "p w\n".into() }];
         assert_eq!(secrets_env("x", &a), "# Test accounts for x. Never paste these anywhere else.\nACCOUNT_A_USER=u\nACCOUNT_A_PASS='p w'\n");
+    }
+
+    #[test]
+    fn nothing_forced() {
+        // an empty in-scope list doesn't stop the wizard: hosts can be added later in SCOP
+        let w: Wizard = serde_json::from_value(serde_json::json!({"name": "x", "in_scope": []})).unwrap();
+        assert!(errors(&w).is_empty(), "{:?}", errors(&w));
+        let w: Wizard = serde_json::from_value(serde_json::json!({"name": "x", "headers": ["nope"]})).unwrap();
+        assert_eq!(errors(&w).len(), 1, "a value req can't read is still refused");
     }
 }

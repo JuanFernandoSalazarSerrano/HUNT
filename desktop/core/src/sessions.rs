@@ -421,6 +421,9 @@ pub fn verify(name: &str, w: Option<&Wizard>) -> R<Value> {
         if n_in != typed {
             problems.push(format!("{} in-scope line(s) could not be parsed", typed - n_in));
         }
+        if typed == 0 {
+            problems.push("in-scope.txt lists no host yet: add them in SCOP when you have them (until then scope-check refuses every request)".into());
+        }
     }
     Ok(json!({"status": g("status"), "max_tier": g("max_tier"), "rate": g("rate"), "rate_source": g("rate_source"),
               "headers": g("headers"), "user_agent": g("user_agent"), "evasion": g("evasion"),

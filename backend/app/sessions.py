@@ -233,6 +233,8 @@ def verify(name: str, w: pf.Wizard | None = None) -> dict:
         typed = [x for x in w.in_scope if x.split("#", 1)[0].strip()]
         if len(ins) != len(typed):
             res["problems"].append(f"{len(typed) - len(ins)} in-scope line(s) could not be parsed")
+        if not typed:
+            res["problems"].append("in-scope.txt lists no host yet: add them in SCOP when you have them (until then scope-check refuses every request)")
     return res
 
 

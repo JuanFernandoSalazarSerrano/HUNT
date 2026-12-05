@@ -123,7 +123,13 @@ export default function Home() {
           )}
           <div className="col">
             {me.suggestions.map((sg: string, i: number) => <Move key={i} s={sg} me={me} run={run} go={go} />)}
-            {!me.suggestions.length && <span className="soft">Nothing is waiting. Rank the hunt list (F6) or read the attack surface (F4).</span>}
+            {!me.suggestions.length && <span className="soft">Nothing{me.ignored?.length ? " else" : ""} is waiting. Rank the hunt list (F6) or read the attack surface (F4).</span>}
+            {me.ignored?.length > 0 && (
+              <div className="row soft">
+                <FixButton f={{ tab: "form", ignored: true }} label="Review in SCOP" />
+                <span>Ignored for now in SCOP, so no reminders: {me.ignored.join(", ")}.</span>
+              </div>
+            )}
           </div>
           <h3>State</h3>
           <div className="kv">

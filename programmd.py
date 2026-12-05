@@ -10,8 +10,19 @@ program-env.py (the pipelines) and abc.py read.
   programmd.py show <target> [--json]       the fields and the checks (what's missing or will misbehave)
   programmd.py set <target> key=value ...   change fields from a shell. `programmd.py keys` lists the keys.
                                             headers: one `headers=Name: value` per header, `headers=` for none
+  programmd.py ignore <target> <item> ...   "Ignore for now": no more reminders about it (SCOP's checks, HOME)
+  programmd.py unignore <target> <item> ... bring the reminders back. The items: `programmd.py keys`
+  programmd.py accounts <target>            replace test accounts A and B (asks; the password isn't shown)
 
-HUNT calls `get <dir>` and `write <dir>` (JSON on stdin: {"base": <hash from get>, "values": {key: value}}).
+Test accounts go to .secrets/targets/<target>.env, owner-only, in the wizard's format (ACCOUNT_A_USER=...). This never
+prints or returns them, only whether each one is set. They're asked for, never taken as arguments: a password on a
+command line would land in your shell history.
+"Ignore for now" lives in the session's session.json (HUNT's file). It only hides reminders: the guardrails don't
+change (an empty in-scope list or a status other than active still stops every run). Ignored checks are still
+returned, flagged, so SCOP can show them on request.
+
+HUNT calls `get <dir>` and `write <dir>`, JSON on stdin: {"base": <hash from get>, "values": {key: value},
+"accounts": {"A": {"user", "password", "remove"}}, "ignore": {item: true|false}}, every part optional.
 """
 import hashlib
 import importlib.util
@@ -67,6 +78,14 @@ RULES_PH = "<Paste the program rules verbatim, with the date you copied them.>"
 FOCUS_PH = "<New features, high-reward assets, things the program says it cares about>"
 EVASION_TAIL = '   (yes / no. Only "yes" if the program rules permit it. With "no", `req` uses one Chrome fingerprint and asks you when blocked)'
 TIER_TAIL = "    (T0 = passive only · T1 = light active)"
+NO_FEATURES = "none named yet"                    # a ticked test-account approval with no feature: approves nothing
+ACCOUNTS = {"A": "attacker", "B": "victim"}
+# what can be ignored for now: every item of SCOP's Program tab, and the two scope files. A check is about one of them
+# (its "field"), so ignoring an item hides its checks.
+IGNORABLE = ["platform", "program_url", "status", "type", "safe_harbor", "rewards", "rate_limit", "user_agent", "headers",
+             "banned", "path_limits", "evasion", "max_tier", "approvals", "accounts_on", "accounts", "rules", "oos_types", "focus",
+             "in", "out"]
+OTHER_LABELS = {"in": "in-scope.txt", "out": "out-of-scope.txt", "approvals": "Standing approvals", "accounts": "Test accounts"}
 HDR = re.compile(r"^\s*([A-Za-z0-9-]+)\s*:\s*(\S.*?)\s*$")
 PH = re.compile(r"<[^>]*>")                       # req.placeholder(): template text such as <req/s>
 
@@ -178,7 +197,8 @@ def read(text: str) -> dict:
         raw[k] = m.group(0).strip() if m else ""
         if k == "approve_accounts":
             on = re.search(r"\bon:\s*(.*)$", m.group(4)) if m else None
-            v["accounts_on"] = "" if not on or PH.search(on.group(1)) else on.group(1).strip()
+            feats = on.group(1).strip() if on else ""
+            v["accounts_on"] = "" if not feats or PH.search(feats) or feats == NO_FEATURES else feats
             if m:
                 found.append("accounts_on")
     v["rules_copied"] = ""
@@ -251,8 +271,6 @@ def normalize(key: str, val):
         return s
     if key == "platform" and s and not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", s):
         raise Bad("Platform: letters, digits and . _ - only (like hackerone)")
-    if key == "program_url" and s and not re.fullmatch(r"https?://[^\s<>]{3,500}", s):
-        raise Bad("Program URL: a link that starts with https://")
     if key == "rate_limit":
         if not s:
             return ""
@@ -399,7 +417,7 @@ def patch(text: str, changes: dict, cur: dict) -> str:
             text = set_section(text, label, body)
     if "approve_accounts" in changes or "accounts_on" in changes:
         on = changes.get("approve_accounts", cur.get("approve_accounts"))
-        feats = changes.get("accounts_on", cur.get("accounts_on")) or "<features>"
+        feats = changes.get("accounts_on", cur.get("accounts_on")) or (NO_FEATURES if on else "<features>")
         rx = box_re("approve_accounts")
         m = rx.search(text)
         line = f"[{'x' if on else ' '}] testing with test accounts (IDOR / authz) on: {feats}"
@@ -474,10 +492,17 @@ def checks(tdir: Path, text: str, r: dict) -> list:
         add("red", "status", f"{why}, so pipelines and agents refuse to run. Set it to active to work on this program.", "status")
     if text and not v["program_url"]:
         add("yellow", "program_url", "Program URL is empty: add the link to the program's page.", "program-url")
+    elif v["program_url"] and not re.fullmatch(r"https?://\S+", v["program_url"]):
+        add("info", "program_url", "Program URL doesn't look like a link (https://…), so nobody can open it from here.", "program-url-format")
     if text and not v["rules"]:
         add("yellow", "rules", "Rules of engagement are empty (still the template text). Agents read them before every active step: paste the program's rules.", "rules")
     if v["approve_accounts"] and not v["accounts_on"]:
-        add("yellow", "accounts_on", "Test-account testing is ticked but doesn't say on which features, so no agent can use it.", "accounts-on")
+        add("yellow", "accounts_on", "Test-account testing is ticked but names no feature yet, so no agent can use it until you name some.", "accounts-on")
+    acc = accounts_state(tdir)
+    if not acc["accounts_mode_ok"]:
+        add("red", "accounts", f"{acc['accounts_file']} can be read by other users of this machine: save the accounts here to make it owner-only, or chmod 600 it.", "accounts-mode")
+    if v["approve_accounts"] and not any(a["user"] for a in acc["accounts"].values()):
+        add("yellow", "accounts", f"Test-account testing is approved, but {acc['accounts_file']} has no account yet: add them under Test accounts.", "accounts-none")
     for k in ("headers", "user_agent"):
         rest = raw.get(k, "")
         if rest and not spans(rest) and rest.lower() not in ("none", "-") and not PH.search(rest):
@@ -524,6 +549,144 @@ def checks(tdir: Path, text: str, r: dict) -> list:
     return sorted(out, key=lambda c: order[c["level"]])
 
 
+# ------------------------------------------------------------------ test accounts (.secrets, never shown)
+ACC_LINE = re.compile(r"^(#\s*)?ACCOUNT_([A-Z0-9]+)_(USER|PASS)=(.*)$")
+
+
+def secrets_file(tdir: Path) -> Path:
+    return ROOT / ".secrets" / "targets" / f"{tdir.name}.env"
+
+
+def accounts_state(tdir: Path) -> dict:
+    """Which accounts are set: {"A": {"user": bool, "pass": bool}, ...}, plus whether the file is owner-only.
+    Values never leave this function."""
+    f = secrets_file(tdir)
+    st = {k: {"user": False, "pass": False} for k in ACCOUNTS}
+    mode_ok = True
+    if f.exists():
+        mode_ok = (f.stat().st_mode & 0o077) == 0
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = ACC_LINE.match(line.strip())
+            if m and not m.group(1) and m.group(4).strip() not in ("", "''", '""'):
+                st.setdefault(m.group(2), {"user": False, "pass": False})[m.group(3).lower()] = True
+    return {"accounts": st, "accounts_file": f".secrets/targets/{tdir.name}.env", "accounts_file_exists": f.exists(),
+            "accounts_mode_ok": mode_ok}
+
+
+def account_plan(acc) -> dict:
+    """Validate {"A": {"user", "password", "remove"}, ...}. Empty fields keep what's stored."""
+    if not acc:
+        return {}
+    if not isinstance(acc, dict):
+        raise Bad("accounts: expected {\"A\": {\"user\": …, \"password\": …}}")
+    plan = {}
+    for lab, a in acc.items():
+        if lab not in ACCOUNTS or not isinstance(a, dict):
+            raise Bad(f"accounts: only A and B, not {lab!r}")
+        user = str(a.get("user") or "").replace("\r", "").replace("\n", "")
+        pw = str(a.get("password") or "").replace("\r", "").replace("\n", "")
+        if len(user) > 500 or len(pw) > 500:
+            raise Bad(f"Test account {lab}: 500 characters at most")
+        if a.get("remove"):
+            plan[lab] = {"remove": True}
+        elif user or pw:
+            plan[lab] = {"USER": user, "PASS": pw}
+    return plan
+
+
+def write_accounts(tdir: Path, plan: dict) -> list:
+    """Change only the ACCOUNT_<A|B>_* lines; the rest of the file stays. Owner-only, written atomically."""
+    import shlex
+    f = secrets_file(tdir)
+    if not f.parent.is_dir():
+        f.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(f.parent, 0o700)
+    lines = f.read_text(encoding="utf-8", errors="replace").splitlines() if f.exists() else \
+        [f"# Test accounts for {tdir.name}. Never paste these anywhere else."]
+    done = []
+    for lab, what in plan.items():
+        keys = ["USER", "PASS"] if what.get("remove") else [k for k in ("USER", "PASS") if what.get(k)]
+        for k in keys:
+            new = f"# ACCOUNT_{lab}_{k}=" if what.get("remove") else f"ACCOUNT_{lab}_{k}={shlex.quote(what[k])}"
+            at = [i for i, l in enumerate(lines) if (m := ACC_LINE.match(l.strip())) and m.group(2) == lab and m.group(3) == k]
+            if at:
+                lines[at[0]] = new
+                for i in reversed(at[1:]):            # an older duplicate would win when the file is sourced
+                    del lines[i]
+            else:
+                lines.append(new)
+        name = f"Test account {lab} ({ACCOUNTS[lab]})"
+        done.append(f"{name}: removed" if what.get("remove") else
+                    f"{name}: {' and '.join({'USER': 'user', 'PASS': 'password'}[k] for k in keys)} replaced")
+    tmp = f.with_name(f".{f.name}.part")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as h:
+        h.write("\n".join(lines) + "\n")
+    os.replace(tmp, f)
+    os.chmod(f, 0o600)
+    return done
+
+
+def ignored(tdir: Path) -> dict:
+    """SCOP's "Ignore for now" choices: {item: since (unix time)}, from session.json (HUNT writes it)."""
+    try:
+        m = json.loads((tdir / "session.json").read_text(encoding="utf-8"))
+        ig = m.get("ignored") if isinstance(m, dict) else None
+        return {k: v for k, v in ig.items() if k in IGNORABLE} if isinstance(ig, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def ignore_label(k: str) -> str:
+    return OTHER_LABELS.get(k) or FIELDS[k][0]
+
+
+def check_ignore(want) -> dict:
+    if not want:
+        return {}
+    if not isinstance(want, dict):
+        raise Bad("ignore: send {item: true|false}")
+    bad = [k for k in want if k not in IGNORABLE]
+    if bad:
+        raise Bad(f"can't ignore {', '.join(map(repr, bad))}: the items are {', '.join(IGNORABLE)}")
+    return {k: bool(v) for k, v in want.items()}
+
+
+def set_ignored(tdir: Path, want: dict) -> list:
+    """Tick (True) or untick (False) "Ignore for now" items in session.json. Returns the change-feed texts."""
+    p = tdir / "session.json"
+    m = None
+    if p.exists():
+        try:
+            m = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError:
+            raise Bad("session.json isn't valid JSON, so nothing was ignored: fix that file first.", 500) from None
+    if not isinstance(m, dict):
+        m = {"created": None, "sittings": [], "events": []}
+    ig = m.get("ignored") if isinstance(m.get("ignored"), dict) else {}
+    on = [k for k, v in want.items() if v and k not in ig]
+    off = [k for k, v in want.items() if not v and k in ig]
+    if not on and not off:
+        return []
+    for k in on:
+        ig[k] = time.time()
+    for k in off:
+        del ig[k]
+    m["ignored"] = ig
+    tmp = p.with_name(".session.json.part")
+    tmp.write_text(json.dumps(m, indent=2), encoding="utf-8")
+    os.replace(tmp, p)
+    return ([f"ignored for now in SCOP: {', '.join(map(ignore_label, on))}"] if on else []) + \
+           ([f"stopped ignoring in SCOP: {', '.join(map(ignore_label, off))}"] if off else [])
+
+
+def flag(tdir: Path, cs: list) -> list:
+    ig = ignored(tdir)
+    for c in cs:
+        c["ignored"] = c["field"] in ig
+    return cs
+
+
 # ------------------------------------------------------------------ the two calls HUNT makes
 def file_text(tdir: Path) -> str:
     p = tdir / "program.md"
@@ -539,35 +702,56 @@ def get(tdir: Path) -> dict:
     r = read(text)
     labels = {k: FIELDS[k][0] for k in FIELDS}
     return {"values": r["values"], "found": r["found"], "hash": digest(text), "exists": bool(text),
-            "labels": labels, "choices": CHOICES, "checks": checks(tdir, text, r)}
+            "labels": labels, "choices": CHOICES, "checks": flag(tdir, checks(tdir, text, r)), "ignored": ignored(tdir),
+            "ignorable": IGNORABLE, "ignore_labels": {k: ignore_label(k) for k in IGNORABLE}, **accounts_state(tdir)}
 
 
 def write(tdir: Path, payload: dict) -> dict:
-    """Change the given fields. {ok, changed: [labels], hash, checks} or raises Bad."""
-    if not isinstance(payload, dict) or not isinstance(payload.get("values"), dict):
+    """Change the given fields, test accounts and "Ignore for now" items. Everything is checked before anything is
+    written. Returns {ok, changed: [labels], accounts_done: [what was done to the accounts], events: [texts for the
+    change feed], hash, checks, ...} or raises Bad."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("values") or {}, dict):
         raise Bad("send {\"base\": <hash>, \"values\": {field: value}}")
+    vals = payload.get("values") or {}
     text = file_text(tdir)
     base = payload.get("base")
-    if base is not None and base != digest(text):
+    if base is not None and vals and base != digest(text):
         raise Bad("program.md changed on disk since SCOP read it (an editor, the program.md tab or a shell). "
                   "Your edits are still in the form: check the file, then save again.", 409)
+    acc_plan = account_plan(payload.get("accounts"))
+    want_ig = check_ignore(payload.get("ignore"))
     cur = read(text)["values"]
     changes = {}
-    for k, val in payload["values"].items():
+    for k, val in vals.items():
         if k in cur and val == cur[k]:                # untouched in the form (and maybe template text): leave it
             continue
         nv = normalize(k, val)
         if nv != cur.get(k):
             changes[k] = nv
-    if changes.get("approve_accounts", cur.get("approve_accounts")) and not changes.get("accounts_on", cur.get("accounts_on")):
-        raise Bad("Test-account testing: say which features it's approved on, or untick it")
-    if not changes:
-        return {"ok": True, "changed": [], "hash": digest(text), "checks": checks(tdir, text, read(text))}
+    labels, events = [], []
+    if changes:
+        text = save_program(tdir, text, changes, cur)
+        labels = [("Standing approval: " + BOX_PREFIX[k]) if k in BOX_PREFIX else FIELDS[k][0] for k in changes]
+        events.append(f"changed {', '.join(labels)} in program.md (SCOP)")
+    acc_done = []
+    if acc_plan:
+        try:
+            acc_done = write_accounts(tdir, acc_plan)
+        except OSError as e:
+            raise Bad(("program.md was saved, but " if changes else "") + f"the test accounts couldn't be written: {e.strerror or e}", 500) from None
+        events += [f"{x} (SCOP)" for x in acc_done]
+    if want_ig:
+        events += set_ignored(tdir, want_ig)
+    return {"ok": True, "changed": labels, "accounts_done": acc_done, "events": events, "hash": digest(text),
+            "checks": flag(tdir, checks(tdir, text, read(text))), "ignored": ignored(tdir), **accounts_state(tdir)}
+
+
+def save_program(tdir: Path, text: str, changes: dict, cur: dict) -> str:
+    """Patch, add the change-log line, keep the old file in scope/.history/, write atomically, read it back."""
     if not text:
         text = f"# {tdir.name}\n\n> **Human-owned file.** Agents read it and never edit it.\n\n| Field | Value |\n|---|---|\n"
     new = patch(text, changes, cur)
-    labels = [("Standing approval: " + BOX_PREFIX[k]) if k in BOX_PREFIX else FIELDS[k][0] for k in changes]
-    new = changelog(new, labels)
+    new = changelog(new, [("Standing approval: " + BOX_PREFIX[k]) if k in BOX_PREFIX else FIELDS[k][0] for k in changes])
     p = tdir / "program.md"
     hist = tdir / "scope" / ".history"
     hist.mkdir(parents=True, exist_ok=True)
@@ -589,7 +773,7 @@ def write(tdir: Path, payload: dict) -> dict:
         else:
             p.unlink()
         raise Bad(f"program.md didn't read back the same for: {', '.join(lost)}. Nothing was changed.", 500)
-    return {"ok": True, "changed": labels, "hash": digest(new), "checks": checks(tdir, new, after)}
+    return new
 
 
 # ------------------------------------------------------------------ shell
@@ -623,6 +807,34 @@ def main(argv: list) -> int:
                 ch = CHOICES.get(k)
                 print(f"{k:20} {label}" + (f"  ({' / '.join(ch)})" if ch else ""))
             print("rewards.crit / rewards.high / rewards.med / rewards.low   Rewards")
+            print("\nItems for ignore / unignore: " + ", ".join(IGNORABLE))
+            return 0
+        if cmd in ("ignore", "unignore") and len(argv) >= 4:
+            t = tdir_of(argv[2])
+            r = write(t, {"ignore": {k: cmd == "ignore" for k in argv[3:]}})
+            print("\n".join(r["events"]) or "nothing changed")
+            if cmd == "ignore":
+                print("Only the reminders stop. The guardrails don't change.")
+            return 0
+        if cmd == "accounts" and len(argv) == 3:
+            import getpass
+            t = tdir_of(argv[2])
+            if not sys.stdin.isatty():
+                raise Bad("accounts asks for them on a terminal: run it in a terminal (values are never taken from arguments)")
+            st = accounts_state(t)["accounts"]
+            plan = {}
+            for lab, role in ACCOUNTS.items():
+                have = st.get(lab, {})
+                print(f"Account {lab} ({role}): user {'set' if have.get('user') else 'not set'}, password {'set' if have.get('pass') else 'not set'}")
+                user = input("  new user (empty keeps it, '-' removes the account): ").strip()
+                if user == "-":
+                    plan[lab] = {"remove": True}
+                    continue
+                pw = getpass.getpass("  new password (not shown; empty keeps it): ")
+                if user or pw:
+                    plan[lab] = {"user": user, "password": pw}
+            r = write(t, {"accounts": plan})
+            print("\n".join(r["accounts_done"]) or "nothing changed")
             return 0
         if cmd == "show" and len(argv) >= 3:
             g = get(tdir_of(argv[2]))
@@ -635,11 +847,16 @@ def main(argv: list) -> int:
             for k in SECTION_ORDER:
                 n = len(g["values"][k].splitlines())
                 print(f"{k:20} {n} line(s)" if n else f"{k:20} (empty)")
+            if g["ignored"]:
+                print("ignored for now      " + ", ".join(ignore_label(k) for k in g["ignored"]))
+            for lab, st in g["accounts"].items():
+                print(f"account {lab:12} user {'set' if st['user'] else 'not set'}, password {'set' if st['pass'] else 'not set'}"
+                      f"  ({g['accounts_file']}, values never shown)")
             print()
             for c in g["checks"]:
-                print(f"[{c['level']}] {c['text']}" + (f"  → {c['field']}" if c["field"] else ""))
-            if not g["checks"]:
-                print("No problems found.")
+                print(f"[{c['level']}]{' (ignored for now)' if c['ignored'] else ''} {c['text']}" + (f"  → {c['field']}" if c["field"] else ""))
+            if not [c for c in g["checks"] if not c["ignored"]]:
+                print("No problems found." if not g["checks"] else "Nothing else: the rest is ignored for now (SCOP).")
             return 0
         if cmd == "set" and len(argv) >= 4:
             t = tdir_of(argv[2])

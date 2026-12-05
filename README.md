@@ -54,7 +54,7 @@ If the window can't be built, `hunt` says why and starts the browser version.
 | Key | Code | What |
 |---|---|---|
 | F1 | HOME | sessions table, abc briefing, next moves as buttons |
-| F2 | SCOP | a form for every `program.md` field (Program URL, headers, rate, status, tier, approvals, rules…), checks with a **Fix** button for each, in/out scope + `program.md` as text (history in `scope/.history/`), scope tester. Every scope or program alert elsewhere (HOME, a refused pipeline, REQ out of scope, the wizard) has **Fix in SCOP** |
+| F2 | SCOP | a form for every `program.md` field (Program URL, headers, rate, status, tier, approvals, rules…) and the test accounts (replace or remove, never shown), every item with **Ignore for now** (no reminders until you untick it; guardrails unchanged), checks with a **Fix** button for each, in/out scope + `program.md` as text (history in `scope/.history/`), scope tester. Every scope or program alert elsewhere (HOME, a refused pipeline, REQ out of scope, the wizard) has **Fix in SCOP** |
 | F3 | RECN | run the free pipelines (live log, kill), edit their list (`pipelines.conf`), SUMMARY.md |
 | F4 | SURF | live hosts (NEW / 403 / BLOCKED filters, → REQ, +HUNT, click a tech → its known CVEs), nuclei hits |
 | F5 | URLS | JS endpoints, params, URLs, subdomains, CNAMEs, secret **leads** |
@@ -133,6 +133,7 @@ approval rules come from `30-automation/scripts/helm.py` through `bridge.py`) an
 discovery, start/stop/reap, port owners from `/proc`, Burp/Caido watch), and `ask.rs` (ASK: runs `../ask.py`, which
 holds the manual search, the Claude run and the conversation for the window, `--old` and the shell alike), and `data.rs`'s
 program routes (SCOP's Program form: run `../programmd.py`, which reads, checks and writes `program.md` field by field,
+replaces test accounts in `.secrets/targets/<t>.env` and keeps the "Ignore for now" list in `session.json`,
 for the window, `--old` and the shell: `programmd.py show|set <t>`). `src-tauri/` is the window (`main.rs`: IPC commands, nav guard,
 single instance, close prompt). `bridge.py` runs `scope-check`, `req.parse_program` and `abc.py`'s cost table from the
 original Python, so those rules exist once. `hunt-api GET /api/...` (in `desktop/target/release/`) prints any read

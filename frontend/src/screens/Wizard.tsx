@@ -83,7 +83,7 @@ export default function Wizard() {
     return (
       <div className="col" style={{ maxWidth: 900 }}>
         <h3>Session {result.name} created</h3>
-        <div className="note green">Folder: {result.path}<br />Symlink: 50-targets/{result.name} → it. Test accounts went to <code>.secrets/targets/{result.name}.env</code> (chmod 600, never shown again).</div>
+        <div className="note green">Folder: {result.path}<br />Symlink: 50-targets/{result.name} → it. Test accounts went to <code>.secrets/targets/{result.name}.env</code> (chmod 600, never shown again; replace them in SCOP).</div>
         <h3>What the guardrails read back</h3>
         <pre>{`status ${c.status} · max tier ${c.max_tier} · rate ${c.rate} req/s (${c.rate_source}) · evasion ${c.evasion ? "yes" : "no"}
 headers ${JSON.stringify(c.headers)} · UA ${c.user_agent || "-"}
@@ -191,7 +191,7 @@ scope rules: ${c.in_rules} in · ${c.out_rules} out`}</pre>
         </>}
         {step === 6 && <>
           <h3 className="ask">Test accounts</h3>
-          <div className="note">Written to <code>.secrets/targets/{f.name || "<name>"}.env</code> (chmod 600). The terminal never shows them again, and agents load them only into env vars.</div>
+          <div className="note">Written to <code>.secrets/targets/{f.name || "<name>"}.env</code> (chmod 600). The terminal never shows them again, and agents load them only into env vars. Optional: you can add or replace them later in SCOP's Program tab.</div>
           {(["A", "B"] as const).map((a) => (
             <div key={a} className="grid2">
               <label className="f">Account {a} {a === "A" ? "(attacker)" : "(victim)"} user<input className="in" autoComplete="off" value={(f as any)[`acc${a}_user`]} onChange={(e) => set(`acc${a}_user`, e.target.value)} /></label>
@@ -208,7 +208,7 @@ scope rules: ${c.in_rules} in · ${c.out_rules} out`}</pre>
           <h3 className="ask">Review</h3>
           <div className="row">
             <span className="tag">name <b className={nameOk ? "green" : "red"}>{f.name || "?"}</b></span>
-            <span className="tag">in-scope <b className={scopeN ? "green" : "red"}>{scopeN}</b></span>
+            <span className="tag">in-scope <b className={scopeN ? "green" : "yellow"}>{scopeN}</b></span>
             <span className="tag">out <b>{lines(f.out_scope).length}</b></span>
             <span className="tag">rate <b>{f.rate_limit || "5 (default)"}</b></span>
             <span className="tag">tier <b>{f.max_tier}</b></span>
@@ -216,9 +216,10 @@ scope rules: ${c.in_rules} in · ${c.out_rules} out`}</pre>
           </div>
           {preview?.errors?.length > 0 && <div className="note red">{preview.errors.join(". ")}</div>}
           {!nameOk && <div className="note red">Set a valid session name in step 1.</div>}
+          {!scopeN && <div className="note">No in-scope host yet. You can create the session now and add them later in SCOP: until then scope-check refuses every request, so no pipeline or agent runs.</div>}
           <pre style={{ border: "1px solid var(--rule)", padding: 8, maxHeight: 420, overflow: "auto" }}>{preview?.program || "…"}</pre>
           <div className="row">
-            <button className="btn go" disabled={busy || !nameOk || !scopeN || preview?.errors?.length > 0} onClick={create}>{busy ? "Creating…" : "Create session"}</button>
+            <button className="btn go" disabled={busy || !nameOk || preview?.errors?.length > 0} onClick={create}>{busy ? "Creating…" : "Create session"}</button>
             {result?.error && <span className="red">{result.error}</span>}
           </div>
         </>}

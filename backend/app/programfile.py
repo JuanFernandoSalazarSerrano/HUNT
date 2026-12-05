@@ -59,8 +59,7 @@ def errors(w: Wizard) -> list[str]:
             e.append(f"header must look like 'Name: value': {h!r}")
     if not re.fullmatch(r"[A-Za-z0-9._-]+", w.platform or "unknown"):
         e.append("platform must be [A-Za-z0-9._-]")
-    if not any(x.split("#", 1)[0].strip() for x in w.in_scope):
-        e.append("in-scope list is empty: nothing could ever run")
+    # an empty in-scope list is allowed (add hosts later in SCOP): scope-check refuses everything until then
     return e
 
 

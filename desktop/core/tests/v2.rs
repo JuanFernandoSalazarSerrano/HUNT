@@ -443,7 +443,6 @@ async fn program() {
     refused("PUT", "/api/sessions/acme/program", json!({"base": h, "values": {"program_url": "https://x.example"}}), 409, "changed on disk").await;
     refused("PUT", "/api/sessions/acme/program", json!({"values": {"max_tier": "T2"}}), 400, "T0, T1").await;
     refused("PUT", "/api/sessions/acme/program", json!({"values": {"headers": ["nope"]}}), 400, "Name: value").await;
-    refused("PUT", "/api/sessions/acme/program", json!({"values": {"program_url": "javascript:x"}}), 400, "https://").await;
     refused("PUT", "/api/sessions/acme/program", json!({"values": {"nope": 1}}), 400, "unknown field").await;
     refused("PUT", "/api/sessions/acme/program", Value::Null, 400, "values").await;
     refused("GET", "/api/sessions/nope/program", Value::Null, 404, "no such session").await;
@@ -452,5 +451,50 @@ async fn program() {
     // the same value again changes nothing (no history, no change-log line)
     let p = ok("PUT", "/api/sessions/acme/program", json!({"values": {"rate_limit": "3"}})).await;
     assert_eq!(p["changed"], json!([]));
+
+    // nothing is forced: a Program URL that isn't a link, or test-account testing with no feature named yet, is saved
+    // as typed, with a note
+    let p = ok("PUT", "/api/sessions/acme/program", json!({"values": {"program_url": "private invite", "approve_accounts": true}})).await;
+    assert_eq!(p["changed"], json!(["Program URL", "Standing approval: testing with test accounts"]));
+    assert!(ids(&p).contains(&"program-url-format".into()) && ids(&p).contains(&"accounts-on".into()), "{p}");
+
+    // "Ignore for now": the checks are flagged, HOME stops reminding, the guardrails stay; session.json keeps it
+    let meta = r.join("50-targets/acme/session.json");
+    let p = ok("PUT", "/api/sessions/acme/program", json!({"ignore": {"status": true}})).await;
+    assert_eq!(p["events"], json!(["ignored for now in SCOP: Status"]));
+    assert!(p["checks"].as_array().unwrap().iter().filter(|c| c["field"] == "status").all(|c| c["ignored"] == true), "{p}");
+    let s = ok("GET", "/api/sessions", Value::Null).await;
+    let me = s["sessions"].as_array().unwrap().iter().find(|x| x["target"] == "acme").cloned().unwrap();
+    assert!(!me["suggestions"].as_array().unwrap().iter().any(|x| x.as_str().unwrap().contains("Status")), "{me}");
+    assert_eq!(me["ignored"], json!(["status"]));
+    assert_eq!(me["status"], "paused", "ignoring hides the reminder, never the guardrail");
+    let m: Value = serde_json::from_str(&std::fs::read_to_string(&meta).unwrap()).unwrap();
+    assert!(m["ignored"]["status"].is_number() && m["events"].as_array().unwrap().iter().any(|e| e["text"] == "ignored for now in SCOP: Status"), "{m}");
+    refused("PUT", "/api/sessions/acme/program", json!({"ignore": {"nope": true}}), 400, "can't ignore").await;
+    let p = ok("PUT", "/api/sessions/acme/program", json!({"ignore": {"status": false}})).await;
+    assert_eq!(p["events"], json!(["stopped ignoring in SCOP: Status"]));
+    assert_eq!(p["ignored"], json!({}));
+
+    // test accounts: written owner-only in the wizard's format, never returned, replaceable one part at a time
+    let sec = r.join(".secrets/targets/acme.env");
+    let had = std::fs::read(&sec).ok();
+    let p = ok("PUT", "/api/sessions/acme/program", json!({"accounts": {"A": {"user": "v2-user", "password": "v2 pass;$x"}}})).await;
+    assert_eq!(p["accounts_done"], json!(["Test account A (attacker): user and password replaced"]));
+    assert_eq!(p["accounts"]["A"], json!({"user": true, "pass": true}));
+    let g = ok("GET", "/api/sessions/acme/program", Value::Null).await;
+    assert!(!g.to_string().contains("v2-user") && !g.to_string().contains("v2 pass"), "values must never come back");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::fs::metadata(&sec).unwrap().permissions().mode() & 0o777, 0o600);
+    let p = ok("PUT", "/api/sessions/acme/program", json!({"accounts": {"A": {"password": "v2-other"}}})).await;
+    assert_eq!(p["accounts_done"], json!(["Test account A (attacker): password replaced"]));
+    let txt = std::fs::read_to_string(&sec).unwrap();
+    assert!(txt.contains("ACCOUNT_A_USER=v2-user\n") && txt.contains("ACCOUNT_A_PASS=v2-other\n"), "user kept, password replaced");
+    let m: Value = serde_json::from_str(&std::fs::read_to_string(&meta).unwrap()).unwrap();
+    assert!(!m.to_string().contains("v2-other"), "the change feed names what changed, never the value");
+    refused("PUT", "/api/sessions/acme/program", json!({"accounts": {"Z": {"user": "x"}}}), 400, "only A and B").await;
+    match had {
+        Some(b) => std::fs::write(&sec, b).unwrap(),
+        None => std::fs::remove_file(&sec).unwrap(),
+    }
     std::fs::write(&f, orig).unwrap();
 }

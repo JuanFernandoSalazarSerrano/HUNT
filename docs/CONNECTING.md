@@ -61,7 +61,7 @@ Missing pieces don't stop the window from opening; the screen that needs them sh
 | `.claude/agents/`, `CLAUDE.md`, `AGENTS.md` | AGNT runs `claude -p` in the workspace root, so Claude Code loads them | AGNT |
 | `40-agents/validator-ledger.csv` | records your outcome when you move a finding | FIND |
 | `60-knowledge/lessons-learned/` | receives the lesson you type when rejecting a finding | FIND |
-| `.secrets/targets/<t>.env` | the wizard writes test accounts there (chmod 600); never read back or shown | NEW wizard |
+| `.secrets/targets/<t>.env` | the wizard writes test accounts there (chmod 600), and SCOP replaces or removes them (only the `ACCOUNT_<A|B>_*` lines of the account changed). Only whether each is set is read back; the values are never shown | NEW wizard, SCOP |
 | `~/Desktop/Hunts/` (`HUNTS_DIR`) | where session folders are created | NEW, HOME |
 | `~/Desktop/chaos-bugbounty-list.json` (`CHAOS_LIST`) | optional: program search in the wizard (suggestions only, never scope) | NEW wizard |
 
@@ -73,14 +73,15 @@ HUNT is your hand: it writes only where a human action belongs.
 - the HELM files and their `.helm-history/`
 - `30-automation/pipelines/pipelines.conf` when you save it in RECN (the old version goes to `.history/`)
 - in a session: `program.md` (SCOP's form or text tab; the form adds a change-log line) and `scope/` (old versions in
-  `scope/.history/`), `session.json` (sittings),
+  `scope/.history/`), `session.json` (sittings, the activity log, and SCOP's "Ignore for now" list under `ignored`;
+  `abc.py` reads that list to leave those reminders out),
   `notes/journal.md`, `notes/attack-surface.md` (HUNT screen), `notes/sketches/`, finding moves between the
   `findings/` and `reports/` folders, and `logs/terminal-jobs.jsonl` (every job it ran, with cost)
 - inside this repository: `.run/` (the single-instance lock, the window log, proxy PIDs and logs, and `ask/`: ASK's
   conversation, its history and the manual's index)
 - `~/.cache/hunt-ask/`: an empty folder ASK runs `claude` in, so Claude Code loads nothing from the workspace
 
-It never edits `scope-check.py`, `hitl-request.sh` or anything under `.secrets/` except the wizard's new file.
+It never edits `scope-check.py`, `hitl-request.sh` or anything under `.secrets/` except the test-account file `.secrets/targets/<t>.env` (the wizard creates it, SCOP changes the accounts you type).
 
 ## 4. Requirements
 

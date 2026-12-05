@@ -365,13 +365,17 @@ pub fn program_get(name: &str) -> R<Value> {
     programmd(&["get", &t.to_string_lossy()], None)
 }
 
-/// body: {"base": <hash from program_get>, "values": {field: value}}, only the fields that changed.
+/// body: {"base": <hash from program_get>, "values": {field: value}, "accounts": {..}, "ignore": {item: bool}}, every
+/// part optional (programmd.py documents them). Test-account values pass through to the script and are never logged.
 pub fn program_put(name: &str, body: &Value) -> R<Value> {
     let t = tdir(name)?;
-    let v = programmd(&["write", &t.to_string_lossy()], Some(&body.to_string()))?;
-    let changed: Vec<String> = v.get("changed").and_then(Value::as_array).map(|a| a.iter().map(py_str).collect()).unwrap_or_default();
-    if !changed.is_empty() {
-        event(name, &format!("changed {} in program.md (SCOP)", changed.join(", ")));
+    let v = {
+        // "Ignore for now" is written to session.json: hold its lock so a change-feed event can't overwrite it meanwhile
+        let _g = body.get("ignore").map(|_| crate::sessions::meta_lock());
+        programmd(&["write", &t.to_string_lossy()], Some(&body.to_string()))?
+    };
+    for e in v.get("events").and_then(Value::as_array).into_iter().flatten() {
+        event(name, &py_str(e));
     }
     Ok(v)
 }

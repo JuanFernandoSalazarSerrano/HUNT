@@ -43,7 +43,7 @@ export type HuntCtx = {
   clearFix: () => void;
 };
 /** field: a program.md field key (programmd.py keys); tab: "in" / "out" / "program" / "raw"; probe: hosts for the tester. */
-export type ScopFix = { field?: string; tab?: string; probe?: string; n?: number };
+export type ScopFix = { field?: string; tab?: string; probe?: string; ignored?: boolean; n?: number };   // ignored: open the "ignored for now" list
 
 /** The SCOP fix for an alert's text (HOME suggestions, pipeline refusals, the wizard's read-back), or null. */
 export function fixFor(text: string): ScopFix | null {
