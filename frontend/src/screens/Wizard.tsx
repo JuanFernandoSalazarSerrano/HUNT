@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, enc } from "../api";
-import { useHunt } from "../ui";
+import { fixFor, useHunt } from "../ui";
 
 const STEPS = ["Program", "Details", "Rules", "Scope", "Testing rules", "Autonomy", "Test accounts", "Notes", "Review & create"];
 const EMPTY = {
@@ -26,7 +26,7 @@ function payload(f: typeof EMPTY) {
 }
 
 export default function Wizard() {
-  const { setCur, go, flash, ask } = useHunt();
+  const { setCur, go, flash, ask, fix } = useHunt();
   const qc = useQueryClient();
   const [f, setF] = useState(() => { try { const d = sessionStorage.getItem("hunt.wizard"); return d ? { ...EMPTY, ...JSON.parse(d), accA_pass: "", accB_pass: "" } : EMPTY; } catch { return EMPTY; } });
   const [step, setStep] = useState(0);
@@ -88,7 +88,7 @@ export default function Wizard() {
         <pre>{`status ${c.status} · max tier ${c.max_tier} · rate ${c.rate} req/s (${c.rate_source}) · evasion ${c.evasion ? "yes" : "no"}
 headers ${JSON.stringify(c.headers)} · UA ${c.user_agent || "-"}
 scope rules: ${c.in_rules} in · ${c.out_rules} out`}</pre>
-        {c.problems.length ? <div className="note red">Problems: {c.problems.join("; ")}. Fix them in SCOP.</div> : <div className="note green">Round-trip OK: req, scope-check and the pipelines read exactly what you typed.</div>}
+        {c.problems.length ? <div className="note red">Problems: {c.problems.join("; ")}. <button className="btn sm" onClick={() => { setCur(result.name); fix(fixFor(c.problems.join(" ")) || { tab: "form" }); }}>Fix in SCOP</button></div> : <div className="note green">Round-trip OK: req, scope-check and the pipelines read exactly what you typed.</div>}
         <h3>First moves (free, 0 tokens)</h3>
         <div className="row">
           <button className="btn go" onClick={async () => { setCur(result.name); try { await api(`/api/sessions/${result.name}/run`, { body: { name: "recon-passive", flags: [], tunables: {} } }); } catch (e: any) { flash(e.message, true); } go("RECN"); }}>Run passive recon</button>

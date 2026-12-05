@@ -290,6 +290,8 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
             ("GET", ["api", "sessions", t, "scope"]) => data::scope_get(t),
             ("PUT", ["api", "sessions", t, "scope", which]) => data::scope_put(t, which, &body::<TextBody>(&b)?.text),
             ("POST", ["api", "sessions", t, "scope", "test"]) => data::scope_test(t, &body::<ItemsBody>(&b)?.items),
+            ("GET", ["api", "sessions", t, "program"]) => data::program_get(t),
+            ("PUT", ["api", "sessions", t, "program"]) => data::program_put(t, &b),
             ("GET", ["api", "sessions", t, "hunt"]) => data::hunt_get(t),
             ("PUT", ["api", "sessions", t, "hunt"]) => {
                 let rows: Vec<Value> = body::<HuntBody>(&b)?.rows.into_iter().map(Value::Object).collect();

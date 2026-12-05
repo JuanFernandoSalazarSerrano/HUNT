@@ -226,6 +226,16 @@ def scope_put(t: str, which: str, b: TextBody):
     return data.scope_put(t, which, b.text)
 
 
+@app.get("/api/sessions/{t}/program")
+def program_get(t: str):
+    return data.program_get(t)
+
+
+@app.put("/api/sessions/{t}/program")
+def program_put(t: str, b: dict):
+    return data.program_put(t, b)
+
+
 class ItemsBody(BaseModel):
     items: list[str]
 

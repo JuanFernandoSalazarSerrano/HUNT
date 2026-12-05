@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from .paths import ROOT, inside, json_lines, read_text, rel_root, scope_mod, tail_text, tdir
+from .paths import ROOT, inside, json_lines, programmd_mod, read_text, rel_root, scope_mod, tail_text, tdir
 from .sessions import event
 
 LISTS = {
@@ -161,6 +161,22 @@ def scope_put(name: str, which: str, text: str) -> dict:
     p.write_text(text if text.endswith("\n") else text + "\n")
     event(name, f"edited {f} in the terminal")
     return {"ok": True}
+
+
+def program_get(name: str) -> dict:
+    """SCOP's Program form: program.md field by field + the checks (80-terminal/programmd.py, shared with the window)."""
+    return programmd_mod().get(tdir(name))
+
+
+def program_put(name: str, body: dict) -> dict:
+    pm = programmd_mod()
+    try:
+        r = pm.write(tdir(name), body)
+    except pm.Bad as e:
+        raise HTTPException(e.code, str(e))
+    if r["changed"]:
+        event(name, f"changed {', '.join(r['changed'])} in program.md (SCOP)")
+    return r
 
 
 def scope_test(name: str, items: list[str]) -> dict:

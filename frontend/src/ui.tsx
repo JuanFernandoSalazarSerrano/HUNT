@@ -37,7 +37,35 @@ export type HuntCtx = {
   agentPreset: any;
   setAgentPreset: (p: any) => void;
   intel: (q: string) => void;
+  /** Open SCOP on the thing an alert is about: a program.md field, a scope file, or the scope tester. */
+  fix: (f: ScopFix) => void;
+  scopFix: ScopFix | null;
+  clearFix: () => void;
 };
+/** field: a program.md field key (programmd.py keys); tab: "in" / "out" / "program" / "raw"; probe: hosts for the tester. */
+export type ScopFix = { field?: string; tab?: string; probe?: string; n?: number };
+
+/** The SCOP fix for an alert's text (HOME suggestions, pipeline refusals, the wizard's read-back), or null. */
+export function fixFor(text: string): ScopFix | null {
+  const t = text.toLowerCase();
+  if (/no host in .*in-scope\.txt|in-scope\.txt (lists no host|is empty)|in-scope line/.test(t)) return { tab: "in" };
+  if (/out-of-scope\.txt/.test(t)) return { tab: "out" };
+  if (/program url/.test(t)) return { field: "program_url" };
+  if (/\bstatus\b/.test(t)) return { field: "status" };
+  if (/max tier/.test(t)) return { field: "max_tier" };
+  if (/headers parsed/.test(t)) return { field: "headers" };
+  if (/rate parsed|rate limit/.test(t)) return { field: "rate_limit" };
+  if (/program\.md/.test(t)) return { tab: "form" };
+  return null;
+}
+
+/** "Fix in SCOP" next to an alert: opens SCOP on the field or file the alert is about. */
+export function FixButton({ f, label = "Fix in SCOP", text }: { f?: ScopFix | null; label?: string; text?: string }) {
+  const { fix } = useHunt();
+  const to = f || (text ? fixFor(text) : null);
+  if (!to) return null;
+  return <button className="btn sm" onClick={() => fix(to)} title="Open SCOP on the field or file this is about">{label}</button>;
+}
 export const Ctx = createContext<HuntCtx>(null as any);
 export const useHunt = () => useContext(Ctx);
 
@@ -53,7 +81,7 @@ export function useT<T = any>(t: string | null, sub: string, path: string, extra
  *  reloads on any change in its session. Keep in step with the core when a screen starts reading something new. */
 export const AREAS_OF: Record<string, string[]> = {
   hosts: ["recon", "runs"], scans: ["scans"], list: ["recon"], summary: ["meta"], logs: ["logs"], journal: ["notes"],
-  scope: ["scope", "meta"], verify: ["scope", "meta"], agents: ["find", "notes", "meta"], findings: ["find"], hunt: ["notes"],
+  scope: ["scope", "meta"], verify: ["scope", "meta"], program: ["scope", "meta"], agents: ["find", "notes", "meta"], findings: ["find"], hunt: ["notes"],
   jobs: ["runs", "logs"],
 };
 /** What abc.py reads for the session list (everything but the busy logs/ folder), and what the tape shows. */
@@ -197,6 +225,8 @@ export function JobLog({ jobId, height = 320, onEnd }: { jobId: string; height?:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId]);
   useEffect(() => { if (stick.current && box.current) box.current.scrollTop = box.current.scrollHeight; }, [lines]);
+  // a pipeline that refused to start because of program.md or the scope (lib.sh pl_init): offer the fix
+  const refused = ended ? lines.find((l) => /refused: (status is|scope\/in-scope\.txt is empty|program max tier)/.test(l)) : undefined;
   return (
     <div ref={box} className="log" style={{ height, overflow: "auto", background: "#030405", border: "1px solid var(--rule)", padding: 6 }}
       onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
@@ -204,6 +234,7 @@ export function JobLog({ jobId, height = 320, onEnd }: { jobId: string; height?:
         <div key={i} className={"l" + (l.startsWith("■") ? " sys" : l.startsWith("▶") ? " st" : l.startsWith("→") ? " tool" : "")}>{l || " "}</div>
       ))}
       {!ended && <div className="l amber">▌</div>}
+      {ended && refused && <div className="row" style={{ marginTop: 6 }}><span className="yellow">{refused.replace(/^\|\s*\w+\s*\|\s*/, "").replace(/\s*\|\s*$/, "")}</span><FixButton text={refused} /></div>}
     </div>
   );
 }

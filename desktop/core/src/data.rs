@@ -336,6 +336,46 @@ pub fn scope_put(name: &str, which: &str, text: &str) -> R<Value> {
     Ok(json!({"ok": true}))
 }
 
+// ---------- program.md field by field (SCOP's Program form) ----------
+// 80-terminal/programmd.py reads, checks and writes the fields, shared with `hunt --old` and the shell.
+
+fn programmd(args: &[&str], stdin: Option<&str>) -> R<Value> {
+    let script = p().term.join("programmd.py");
+    let mut argv = vec!["/usr/bin/python3".to_string(), "-I".into(), script.to_string_lossy().into_owned()];
+    argv.extend(args.iter().map(|a| a.to_string()));
+    let (rc, out, er) = util::run_cmd(&argv, &p().root, stdin, 60).or500()?;
+    let v: Value = match serde_json::from_str(out.trim()) {
+        Ok(v) => v,
+        Err(_) => {
+            let tail: Vec<&str> = er.lines().rev().take(3).collect();
+            let why = tail.into_iter().rev().collect::<Vec<_>>().join(" ");
+            let code = rc.map(|c| c.to_string()).unwrap_or_else(|| "timeout".into());
+            return err(500, format!("programmd.py failed (exit {code}): {why}"));
+        }
+    };
+    if v.get("ok") == Some(&Value::Bool(false)) {
+        let code = v.get("code").and_then(Value::as_u64).filter(|c| (400..600).contains(c)).unwrap_or(400) as u16;
+        return err(code, py_str(v.get("error").unwrap_or(&Value::Null)));
+    }
+    Ok(v)
+}
+
+pub fn program_get(name: &str) -> R<Value> {
+    let t = tdir(name)?;
+    programmd(&["get", &t.to_string_lossy()], None)
+}
+
+/// body: {"base": <hash from program_get>, "values": {field: value}}, only the fields that changed.
+pub fn program_put(name: &str, body: &Value) -> R<Value> {
+    let t = tdir(name)?;
+    let v = programmd(&["write", &t.to_string_lossy()], Some(&body.to_string()))?;
+    let changed: Vec<String> = v.get("changed").and_then(Value::as_array).map(|a| a.iter().map(py_str).collect()).unwrap_or_default();
+    if !changed.is_empty() {
+        event(name, &format!("changed {} in program.md (SCOP)", changed.join(", ")));
+    }
+    Ok(v)
+}
+
 pub fn scope_test(name: &str, items: &[String]) -> R<Value> {
     let t = tdir(name)?;
     let req = json!({"in": t.join("scope/in-scope.txt"), "out": t.join("scope/out-of-scope.txt"),

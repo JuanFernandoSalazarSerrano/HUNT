@@ -1,4 +1,4 @@
-//! HUNT v2 checks (HELM + PRXY + pipelines.conf + ASK). Not a normal test: it starts processes and writes files, so it only runs when
+//! HUNT v2 checks (HELM + PRXY + pipelines.conf + ASK + SCOP's program form). Not a normal test: it starts processes and writes files, so it only runs when
 //! asked, against a scratch copy of the workspace:
 //!   HUNT_ROOT=<scratch>/Tools HUNTS_DIR=<scratch>/Hunts PATH=<scratch>/fakebin:$PATH \
 //!     cargo test --test v2 -- --ignored --nocapture --test-threads 1
@@ -406,4 +406,51 @@ async fn ask() {
     assert_eq!(ok("GET", "/api/ask", Value::Null).await["turns"], json!([]));
     assert!(std::fs::read_dir(run.join("history")).unwrap().count() >= 1);
     println!("  ASK ok");
+}
+
+/// SCOP's Program form: program.md field by field (80-terminal/programmd.py), what req then reads, and HOME's alerts.
+#[tokio::test]
+#[ignore]
+async fn program() {
+    let r = root();
+    println!("PROGRAM");
+    let f = r.join("50-targets/acme/program.md");
+    let orig = std::fs::read_to_string(&f).unwrap();
+    let ids = |g: &Value| g["checks"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let g = ok("GET", "/api/sessions/acme/program", Value::Null).await;
+    assert!(ids(&g).contains(&"program-url".into()), "{g}");
+    let h = g["hash"].as_str().unwrap().to_string();
+
+    // only the changed lines change, req reads the new values, and the change log says what changed
+    let p = ok("PUT", "/api/sessions/acme/program", json!({"base": h, "values": {
+        "program_url": "https://example.com/acme", "headers": ["X-Bug-Bounty: v2"], "rate_limit": "3", "status": "paused"}})).await;
+    assert_eq!(p["changed"], json!(["Program URL", "Required headers", "Rate limit", "Status"]));
+    let after = std::fs::read_to_string(&f).unwrap();
+    let moved = orig.lines().zip(after.lines()).filter(|(a, b)| a != b).count();
+    assert_eq!(moved, 4, "only the 4 field lines may change:\n{after}");
+    assert!(after.trim_end().ends_with("changed in HUNT (SCOP): Program URL, Required headers, Rate limit, Status"), "{after}");
+    let v = ok("GET", "/api/sessions/acme/verify", Value::Null).await;
+    assert_eq!((v["status"].clone(), v["rate"].clone(), v["headers"].clone()), (json!("paused"), json!(3.0), json!({"X-Bug-Bounty": "v2"})), "{v}");
+
+    // the checks follow the file, and HOME (abc.py) names exactly what's wrong
+    let g = ok("GET", "/api/sessions/acme/program", Value::Null).await;
+    assert!(ids(&g).contains(&"status".into()) && !ids(&g).contains(&"program-url".into()), "{g}");
+    let s = ok("GET", "/api/sessions", Value::Null).await;
+    let me = s["sessions"].as_array().unwrap().iter().find(|x| x["target"] == "acme").cloned().unwrap();
+    assert!(me["suggestions"].as_array().unwrap().iter().any(|x| x.as_str().unwrap().contains("the Status in acme's program.md is 'paused'")), "{me}");
+
+    // a stale form, bad values and unknown sessions are refused with a sentence; nothing is written
+    refused("PUT", "/api/sessions/acme/program", json!({"base": h, "values": {"program_url": "https://x.example"}}), 409, "changed on disk").await;
+    refused("PUT", "/api/sessions/acme/program", json!({"values": {"max_tier": "T2"}}), 400, "T0, T1").await;
+    refused("PUT", "/api/sessions/acme/program", json!({"values": {"headers": ["nope"]}}), 400, "Name: value").await;
+    refused("PUT", "/api/sessions/acme/program", json!({"values": {"program_url": "javascript:x"}}), 400, "https://").await;
+    refused("PUT", "/api/sessions/acme/program", json!({"values": {"nope": 1}}), 400, "unknown field").await;
+    refused("PUT", "/api/sessions/acme/program", Value::Null, 400, "values").await;
+    refused("GET", "/api/sessions/nope/program", Value::Null, 404, "no such session").await;
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), after, "a refused save must not touch program.md");
+
+    // the same value again changes nothing (no history, no change-log line)
+    let p = ok("PUT", "/api/sessions/acme/program", json!({"values": {"rate_limit": "3"}})).await;
+    assert_eq!(p["changed"], json!([]));
+    std::fs::write(&f, orig).unwrap();
 }

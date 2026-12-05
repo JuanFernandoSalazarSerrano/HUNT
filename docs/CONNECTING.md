@@ -54,6 +54,7 @@ Missing pieces don't stop the window from opening; the screen that needs them sh
 | `30-automation/scripts/pipes.py` | the Python reader of `pipelines.conf` (the old server and `abc.py` use it; the window reads the file with the same rules in Rust) | `hunt --old` |
 | `30-automation/pipelines/vulnintel.py intel <what>` (+ `10-tools/bin/secctx`, `20-resources/configs/vuln-intel-map.txt`) | one SecurityContext lookup as text: a CVE, `vendor:product@version`, `eco/package@version`, `owner/repo` or a technology name and version. Only the query leaves the machine | `INTEL` command, SURF tech chips |
 | `10-tools/09-utils/req/req.py` | `req.parse_program`: reads `program.md` back the way every tool will (through `bridge.py`) | NEW wizard, SCOP |
+| `50-targets/<t>/program.md` (through `80-terminal/programmd.py`) | SCOP's Program form: every field, the checks behind its Fix buttons, and saves that change only the edited lines (+ a change-log line, old version in `scope/.history/`) | SCOP |
 | `10-tools/bin/req` | sends REQ's request, with the program's rate, headers and approvals | REQ |
 | `10-tools/06-proxy/**/proxy.json`, `10-tools/07-oob-callbacks/**/proxy.json` | the helper proxies and the OOB listener HUNT may start | PRXY |
 | `10-tools/05-vuln-classes/<class>/` | the bug classes offered for a hunter run | AGNT |
@@ -71,7 +72,8 @@ HUNT is your hand: it writes only where a human action belongs.
 - `00-hitl/approved/`, `00-hitl/rejected/` (with your decision, conditions and expiry), `00-hitl/STOP`
 - the HELM files and their `.helm-history/`
 - `30-automation/pipelines/pipelines.conf` when you save it in RECN (the old version goes to `.history/`)
-- in a session: `program.md` and `scope/` (old versions in `scope/.history/`), `session.json` (sittings),
+- in a session: `program.md` (SCOP's form or text tab; the form adds a change-log line) and `scope/` (old versions in
+  `scope/.history/`), `session.json` (sittings),
   `notes/journal.md`, `notes/attack-surface.md` (HUNT screen), `notes/sketches/`, finding moves between the
   `findings/` and `reports/` folders, and `logs/terminal-jobs.jsonl` (every job it ran, with cost)
 - inside this repository: `.run/` (the single-instance lock, the window log, proxy PIDs and logs, and `ask/`: ASK's

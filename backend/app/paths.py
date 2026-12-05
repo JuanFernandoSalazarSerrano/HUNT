@@ -38,6 +38,10 @@ def scope_mod():
     return _load("scope_mod", ROOT / "30-automation/scripts/scope-check.py")
 
 
+def programmd_mod():  # not cached: picks up edits (80-terminal/programmd.py: program.md field by field)
+    return _load("programmd_mod", TERM / "programmd.py")
+
+
 def abc_mod():  # not cached: cheap, and picks up edits
     return _load("abc_mod", ROOT / "30-automation/scripts/abc.py")
 

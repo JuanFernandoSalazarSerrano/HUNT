@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
-import { NeedSession, useHunt } from "../ui";
+import { FixButton, NeedSession, useHunt } from "../ui";
 import { activeApprovals, useHelm } from "./Helm";
 
 export default function Req() {
@@ -48,6 +48,8 @@ export default function Req() {
       </div>
       {res && <>
         <h3 className="row"><span className={rcCls}>{res.meaning[0].toUpperCase() + res.meaning.slice(1)}</span><span className="muted">exit code {res.rc}</span></h3>
+        {res.rc === 1 && <div className="row"><span className="soft">req sent nothing: scope-check says this host is out of scope.</span>
+          <FixButton f={{ probe: url, tab: "in" }} label="Check it in SCOP" /></div>}
         {res.rc === 4 && <div className="note red">Blocked by anti-bot. req logged it to logs/blocks.jsonl and opened a question in HITL. Stop sending to this host: solve the challenge in your browser, then <code>req cookies import {cur} &lt;file&gt; --ua "&lt;UA&gt;"</code>.</div>}
         <pre className="muted">{res.stderr}</pre>
         <pre style={{ border: "1px solid var(--rule)", padding: 6, maxHeight: 480, overflow: "auto" }}>{res.body}{res.truncated ? "\n… [truncated]" : ""}</pre>

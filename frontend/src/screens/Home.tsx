@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ago, api } from "../api";
-import { Err, useHunt } from "../ui";
+import { Err, FixButton, fixFor, useHunt } from "../ui";
 import { activeApprovals, useHelm } from "./Helm";
 import { pipeLabels, usePipes } from "../pipes";
 
@@ -33,9 +33,11 @@ function Move({ s, me, run, go }: { s: string; me: any; run: (p: string, f?: str
   }
   if (s.startsWith("👤")) {
     const txt = s.replace(/^👤\s*(you:\s*)?/, "");
-    const to = txt.includes("program.md") ? "SCOP" : txt.includes("00-hitl") ? "HITL" : txt.includes("hunt list") ? "HUNT" : null;
+    const f = fixFor(txt);                       // program.md or scope: SCOP opens on the exact field or file
+    const to = f ? null : txt.includes("00-hitl") ? "HITL" : txt.includes("hunt list") ? "HUNT" : null;
     return (
       <div className="row">
+        {f && <FixButton f={f} />}
         {to && <button className="btn" onClick={() => go(to)}>Open {to}</button>}
         <span className="yellow">{txt[0].toUpperCase() + txt.slice(1)}</span>
       </div>

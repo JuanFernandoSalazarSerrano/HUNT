@@ -316,3 +316,24 @@ table.t tr.sel td { background: var(--sel); }
 ::highlight(hunt-find-cur) { background-color: var(--amber); color: #000; }
 [data-find="hit"] { outline: 1px solid rgba(255, 210, 0, .75); outline-offset: 1px; }   /* find.tsx: where WebKit can't highlight */
 [data-find="cur"] { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+/* SCOP: the program.md form, its checks, and "Fix" landing on a field */
+.scop { container-type: inline-size; }
+.scop-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr); gap: 12px; flex: 1; min-height: 0; }
+@container (max-width: 760px) { .scop-grid { grid-template-columns: minmax(0, 1fr); } }
+.scop-left { min-height: 0; overflow: auto; }
+.pform { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; align-items: start; }
+.pform .wide, .pform-wrap > label.f.wide { grid-column: 1 / -1; }
+.pform-wrap h3 { border-bottom: 1px solid var(--rule); padding-bottom: 2px; }
+.pform-wrap textarea.in { width: 100%; resize: vertical; font-family: inherit; }
+.hl-field { outline: 2px solid var(--amber); outline-offset: 3px; }
+.savebar { position: sticky; bottom: 0; background: var(--screen); border-top: 1px solid var(--rule); padding: 6px 0; margin-top: 10px; z-index: 1; }
+.checks { display: flex; flex-direction: column; gap: 2px; }
+.check { display: flex; gap: 8px; align-items: baseline; padding: 1px 6px; border-left: 2px solid var(--rule); max-width: 130ch; }
+.check .lv { flex: 0 0 34px; }
+.check .btn { flex: none; }
+.pform-wrap .in::placeholder { color: #4d4d4d; font-style: italic; }
+.check .lv { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; }
+.check.red { border-color: var(--down); background: #160302; } .check.red .lv { color: var(--down); }
+.check.yellow { border-color: var(--key); } .check.yellow .lv { color: var(--key); }
+.check.info { color: var(--soft); } .check.info .lv { color: var(--muted); }

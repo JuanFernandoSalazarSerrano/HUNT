@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { DESKTOP, ago, api, sse } from "./api";
-import { AREAS_OF, AskModal, Ctx, IntelModal, PaneBoundary, SCREENS, SESSION_AREAS, TAPE_AREAS, useGlobal, type Ask, type HuntCtx } from "./ui";
+import { AREAS_OF, AskModal, Ctx, IntelModal, PaneBoundary, SCREENS, SESSION_AREAS, TAPE_AREAS, useGlobal, type Ask, type HuntCtx, type ScopFix } from "./ui";
 import { usePipes } from "./pipes";
 import Home from "./screens/Home";
 import Wizard from "./screens/Wizard";
@@ -79,6 +79,7 @@ export default function App() {
   const [asking, setAsking] = useState<{ a: Ask; res: (v: Record<string, string> | null) => void } | null>(null);
   const [reqUrl, setReqUrl] = useState("");
   const [agentPreset, setAgentPreset] = useState<any>(null);
+  const [scopFix, setScopFix] = useState<ScopFix | null>(null);
   const cmdRef = useRef<HTMLInputElement>(null);
   const sessQ = useQuery({ queryKey: ["sessions"], queryFn: () => api("/api/sessions") });
   const names: string[] = useMemo(() => sessQ.data?.sessions?.map((s: any) => s.target) || [], [sessQ.data]);
@@ -264,7 +265,9 @@ export default function App() {
   }, [go]);
 
   const [intelQ, setIntelQ] = useState<string | null>(null);
-  const ctx: HuntCtx = { cur, setCur, go, flash, ask, reqUrl, setReqUrl, agentPreset, setAgentPreset, intel: setIntelQ };
+  const fix = useCallback((f: ScopFix) => { setScopFix({ ...f, n: Date.now() }); go("SCOP"); }, [go]);
+  const clearFix = useCallback(() => setScopFix(null), []);
+  const ctx: HuntCtx = { cur, setCur, go, flash, ask, reqUrl, setReqUrl, agentPreset, setAgentPreset, intel: setIntelQ, fix, scopFix, clearFix };
   const n = ui.layout === "l1" ? 1 : ui.layout === "l2" ? 2 : 4;
   const running = g.data?.running || [];
   const focusCode = ui.panes[ui.focus];
