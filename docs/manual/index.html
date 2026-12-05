@@ -182,7 +182,7 @@ ol.steps > li > b:first-child { font-family: var(--mono); font-size: 15.5px; }
     <li><a href="#what">What HUNT is</a></li>
     <li><a href="#install">Install and launch</a></li>
     <li><a href="#window">The window</a>
-      <ol><li><a href="#keys">Keys</a></li><li><a href="#cmdline">Command line</a></li><li><a href="#feed">Staying current</a></li></ol></li>
+      <ol><li><a href="#keys">Keys</a></li><li><a href="#cmdline">Command line</a></li><li><a href="#findtext">Find on screen</a></li><li><a href="#feed">Staying current</a></li></ol></li>
     <li><a href="#concepts">Core ideas</a>
       <ol><li><a href="#sessions">Sessions</a></li><li><a href="#tiers">Tiers</a></li><li><a href="#scope">Scope</a></li><li><a href="#stop">STOP</a></li>
       <li><a href="#approvals">Approvals</a></li><li><a href="#helm">HELM</a></li><li><a href="#req">req</a></li></ol></li>
@@ -191,7 +191,7 @@ ol.steps > li > b:first-child { font-family: var(--mono); font-size: 15.5px; }
       <ol><li><a href="#s-home">HOME</a></li><li><a href="#s-new">NEW</a></li><li><a href="#s-scop">SCOP</a></li><li><a href="#s-recn">RECN</a></li>
       <li><a href="#s-surf">SURF</a></li><li><a href="#s-urls">URLS</a></li><li><a href="#s-hunt">HUNT</a></li><li><a href="#s-hitl">HITL</a></li>
       <li><a href="#s-find">FIND</a></li><li><a href="#s-agnt">AGNT</a></li><li><a href="#s-req">REQ</a></li><li><a href="#s-helm">HELM</a></li>
-      <li><a href="#s-prxy">PRXY</a></li><li><a href="#s-logs">LOGS</a></li><li><a href="#s-jrnl">JRNL</a></li><li><a href="#s-paint">PAINT</a></li></ol></li>
+      <li><a href="#s-prxy">PRXY</a></li><li><a href="#s-ask">ASK</a></li><li><a href="#s-logs">LOGS</a></li><li><a href="#s-jrnl">JRNL</a></li><li><a href="#s-paint">PAINT</a></li></ol></li>
     <li><a href="#pipes">Pipelines</a>
       <ol><li><a href="#p-list">Your list</a></li><li><a href="#p-recon">Recon</a></li><li><a href="#p-intel">Vuln intel</a></li><li><a href="#p-history">History</a></li><li><a href="#p-waf">WAF</a></li><li><a href="#p-monitor">Schedule</a></li></ol></li>
     <li><a href="#agents">Claude agents</a></li>
@@ -344,7 +344,7 @@ If the window can't be built, <code>hunt</code> says why and starts the older br
   <li><b>Status bar.</b> From left to right: the open <b>Session</b>; <b>Waiting on you</b>, the number of requests in <code>00-hitl/pending/</code> (red when above zero); <b>Blocks</b>, anti-bot blocks recorded by <code>req</code>; <b>HELM</b>, which says <i>empty</i>, <i>steering</i> or how many approval lines are active (click it to open HELM); <b>Proxies</b>, how many helper proxies are up (click for PRXY); <b>Running</b>, the jobs running right now; then the clock.</li>
   <li><b>STOP.</b> The kill switch. One click creates <code>00-hitl/STOP</code> and kills every running job. The button then reads <i>STOP is on: release</i>; releasing asks for confirmation. See <a href="#stop">STOP</a>.</li>
   <li><b>Event tape.</b> A scrolling feed of what happened: new hosts or endpoints, anti-bot blocks, requests waiting on you, new candidates, finished or failed runs, HELM and proxy changes. Click an item to jump to the screen that explains it (a block opens LOGS, a waiting request opens HITL, a new candidate opens FIND) and to switch to that session. Hover the tape to pause it. It moves in small steps, 20 a second, which keeps the window light; when your system asks for reduced motion it stands still and you scroll it instead.</li>
-  <li><b>Function keys.</b> One button per screen. The left group works without a session (HOME, HITL, HELM, PRXY, NEW); the right group needs one. Screens without a key (PRXY, NEW, LOGS, JRNL) open by typing their code in the command line or clicking the button.</li>
+  <li><b>Function keys.</b> One button per screen. The left group works without a session (HOME, HITL, HELM, PRXY, ASK, NEW); the right group needs one. Screens without a key (PRXY, ASK, NEW, LOGS, JRNL) open by typing their code in the command line or clicking the button.</li>
   <li><b>Layout.</b> One, two or four panes. HUNT remembers the layout and which screen sits in which pane, separately for each session.</li>
   <li><b>Pane header.</b> The pane number, a drop-down to put any screen in this pane, the screen's title and, for session screens, the session it shows. The focused pane has a blue header: function keys and screen commands always act on it.</li>
   <li><b>Pane body.</b> The screen itself. Each screen is explained in <a href="#screens">chapter 6</a>.</li>
@@ -361,9 +361,11 @@ If the window can't be built, <code>hunt</code> says why and starts the older br
 <tr><td><kbd class="f">F10</kbd> <kbd class="f">F11</kbd> <kbd class="f">F12</kbd></td><td>REQ (send one request), PAINT (sketch board), HELM (steering)</td></tr>
 <tr><td><kbd>Alt</kbd>+<kbd>1</kbd> to <kbd>4</kbd></td><td>Focus pane 1 to 4</td></tr>
 <tr><td><kbd>/</kbd></td><td>Jump to the command line (when you aren't typing in a field)</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>Find text on screen, in every pane. Then <kbd>↓</kbd> or <kbd>Enter</kbd> next match, <kbd>↑</kbd> or <kbd>Shift</kbd>+<kbd>Enter</kbd> previous, <kbd>Esc</kbd> closes (<a href="#findtext">more</a>)</td></tr>
 <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Tab</kbd> <kbd>Esc</kbd></td><td>In the command line: choose a suggestion, complete it, close the suggestions</td></tr>
 <tr><td><kbd>A</kbd> <kbd>R</kbd></td><td>In HITL, in the focused pane: approve or reject the selected request (both still ask for confirmation)</td></tr>
 <tr><td><kbd>P</kbd> <kbd>E</kbd> <kbd>1</kbd>–<kbd>6</kbd> <kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>In PAINT: pen, eraser, colors, undo</td></tr>
+<tr><td><kbd>Enter</kbd> <kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>In ASK: send the question to Claude, add a line</td></tr>
 </tbody></table></div>
 
 <h3 id="cmdline">The command line</h3>
@@ -371,11 +373,12 @@ If the window can't be built, <code>hunt</code> says why and starts the older br
 <div class="tbl"><table>
 <thead><tr><th>Type</th><th>What happens</th></tr></thead>
 <tbody>
-<tr><td><code>SURF</code></td><td class="wrap1">Opens that screen (any code: HOME, SCOP, RECN, SURF, URLS, HUNT, HITL, FIND, AGNT, REQ, PAINT, HELM, PRXY, LOGS, JRNL, NEW) in the focused pane.</td></tr>
+<tr><td><code>SURF</code></td><td class="wrap1">Opens that screen (any code: HOME, SCOP, RECN, SURF, URLS, HUNT, HITL, FIND, AGNT, REQ, PAINT, HELM, PRXY, ASK, LOGS, JRNL, NEW) in the focused pane.</td></tr>
 <tr><td><code>acme</code></td><td class="wrap1">Switches to the session called acme and shows HOME. Switching starts (or continues) a sitting.</td></tr>
 <tr><td><code>acme HITL</code></td><td class="wrap1">Switches to acme and opens HITL.</td></tr>
 <tr><td><code>RUN map</code></td><td class="wrap1">Starts a pipeline for the current session and shows RECN. Flags follow the name: <code>RUN recon-active --permute</code>, <code>RUN bypass-403 --helm</code>, <code>RUN monitor --dns --js</code>. The names and flags come from <a href="#p-list"><code>pipelines.conf</code></a>, so a pipeline you add there is offered here at once. Unlike the RECN screen, the command line doesn't ask before <code>--permute</code>.</td></tr>
 <tr><td><code>INTEL nginx 1.18.0</code></td><td class="wrap1">Asks SecurityContext what's known about something and shows it in a window: <code>INTEL CVE-2021-41773</code>, <code>INTEL f5:nginx@1.18.0</code> (a product), <code>INTEL npm/jquery@3.4.1</code> (a package), <code>INTEL owner/repo</code>, or a technology and version as httpx prints it. A version gets a table of its advisories, most urgent first: known exploited (KEV), nuclei template, public exploit, remote without login. Only what you typed leaves the machine, never a host or the program's name. Free, no AI. See <a href="#p-intel">vuln intel</a>.</td></tr>
+<tr><td><code>ASK how do I add a pipeline?</code></td><td class="wrap1">Opens <a href="#s-ask">ASK</a> and sends the question to Claude, as you typed it (uses tokens). <code>ASK</code> alone only opens the screen, where the manual search is free.</td></tr>
 <tr><td><code>STOP</code></td><td class="wrap1">Turns the kill switch on. Typed again, it offers to release it.</td></tr>
 <tr><td><code>LAYOUT 1</code>, <code>2</code>, <code>4</code></td><td class="wrap1">Changes the number of panes.</td></tr>
 <tr><td><code>1</code> to <code>4</code></td><td class="wrap1">Focuses that pane, switching to a layout that shows it if needed.</td></tr>
@@ -383,6 +386,17 @@ If the window can't be built, <code>hunt</code> says why and starts the older br
 <tr><td><code>HELP</code> or <code>?</code></td><td class="wrap1">Shows the command summary at the end of the line.</td></tr>
 </tbody></table></div>
 <div class="tip"><b>A fast habit.</b> Keep four panes: HOME top left (what to do next), RECN top right (what's running), SURF bottom left, HITL bottom right. The tape and the status bar tell you when to look at the others.</div>
+
+<h3 id="findtext">Find on screen: <kbd>Ctrl</kbd>+<kbd>F</kbd></h3>
+<figure class="shot"><img src="img/findbar.png" alt="Find bar searching helm: matches highlighted in the status bar, the key bar, ASK's answer and RECN, the current one outlined in orange" width="1600" height="950" loading="lazy"><figcaption>Searching "helm" across two panes. The current match, 6 of 6, is the <code>--helm</code> option in RECN: a checkbox label, so it's outlined instead of colored.</figcaption></figure>
+<p><kbd>Ctrl</kbd>+<kbd>F</kbd> opens a find bar at the top right. It searches the text of every pane and of any window open on top (the tape excepted: it never stops moving). Every match is highlighted, the current one in orange, and the bar says which one you're on: <i>4 of 7</i>. A match on a button or a checkbox label outlines it instead, because the window can't color text there.</p>
+<ul>
+<li>Select some text first, on the screen or inside a field, and the bar opens with it, starting at your selection. Without a selection, type what you're looking for.</li>
+<li><kbd>↓</kbd> or <kbd>Enter</kbd> goes to the next match, <kbd>↑</kbd> or <kbd>Shift</kbd>+<kbd>Enter</kbd> to the previous one, and scrolls it into view. After the last match it wraps to the first. <kbd>Ctrl</kbd>+<kbd>G</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> do the same from anywhere while the bar is open.</li>
+<li><b>Aa</b> matches upper and lower case exactly. <kbd>Esc</kbd> closes the bar; a window under it stays open.</li>
+<li>The search follows the screen: when a list refreshes or an answer streams in, the matches update and you stay on the same one.</li>
+</ul>
+<div class="note">SURF and URLS draw only the rows you can see (their lists can be long), so <kbd>Ctrl</kbd>+<kbd>F</kbd> finds text in those rows only. To search a whole list, use its own filter box. Text you're typing in a field isn't searched.</div>
 
 <h3 id="feed">How the window stays current</h3>
 <p>The screens never read files on their own schedule. Every 2 seconds the window's core takes a fingerprint of the folders that matter (each file's name, size and modification time), compares it with the previous one, and tells the screens which <b>areas</b> changed. A screen reloads only when an area it shows has changed. So a file you save in your editor, a request an agent files or a host a pipeline finds appears within about 2 seconds, and a pipeline that writes its log every second doesn't make every screen reload.</p>
@@ -440,6 +454,7 @@ If the window can't be built, <code>hunt</code> says why and starts the older br
 <tr><td>logs</td><td class="wrap1">all of <code>logs/</code>, pipeline output included</td><td class="wrap1">LOGS, RECN's job list</td></tr>
 <tr><td>global</td><td class="wrap1"><code>00-hitl/</code>, STOP, the global HELM, the list of sessions, running jobs</td><td class="wrap1">HITL, HELM, the status bar, HOME, the tape</td></tr>
 <tr><td>proxies</td><td class="wrap1">each proxy's process, port and log</td><td class="wrap1">PRXY, the status bar</td></tr>
+<tr><td>ask</td><td class="wrap1">ASK's conversation (<code>80-terminal/.run/ask/thread.json</code>) and this manual</td><td class="wrap1">ASK, also when you asked from a shell</td></tr>
 </tbody></table></div>
 <p>Two more things keep the window quick on a big program. The heavy screens (SURF's hosts, read from every <code>httpx_*.jsonl</code> run, the nuclei hits and the long lists in URLS) are computed once and kept until one of their files changes: on a test program with 4,000 live hosts and 500,000 URLs, SURF takes about half a second after a change and about 10 ms otherwise. And the window draws without GPU compositing (see <a href="#trouble">chapter 13</a> if you want it back), so the only thing that moves, the tape, costs little CPU.</p>
 <p>A file in a folder no area watches (<code>evidence/</code>, <code>wordlists/</code>, <code>recon/ports/</code>…) shows up the next time its screen is opened.</p>
@@ -803,6 +818,18 @@ After creating, HUNT reads the files back through the same code the guardrails u
 <figure class="shot"><img src="img/prxy.png" alt="PRXY screen: the ja4 impersonator and interactsh, with Burp and Caido status" width="1600" height="950" loading="lazy"></figure>
 <p>Starts, stops and watches the helper processes that sit next to Burp. Details in <a href="#proxies">chapter 10</a>. Each proxy shows its state (UP, STARTING, NOT LISTENING, OUTSIDE HUNT, DIED, or stopped), PID, uptime, the options it accepts, setup lines to copy, its files and its log. The right side watches Burp and Caido (only watched, never started) and lists recent proxy events.</p>
 
+<h3 id="s-ask" class="screen-head"><span class="scr">ASK</span> Questions about HUNT, or anything</h3>
+<figure class="shot"><img src="img/ask.png" alt="ASK screen: a question about approving a T2 action, Claude's answer with links to manual sections, and the free manual matches under it" width="1600" height="950" loading="lazy"></figure>
+<p>A help desk that knows this manual. It has two parts, and the first needs no AI:</p>
+<ul>
+<li><b>The manual search, free.</b> As you type, the sections of this manual that match your words appear under the conversation (<i>From the manual, free</i>). Click one to read it in a window. Nothing leaves the machine, and it works with no Claude at all.</li>
+<li><b>Ask Claude</b> (or <kbd>Enter</kbd>; <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line) sends your question and the whole manual to Claude, through your Claude Code login. The answer appears as it's written, with <b>§</b> links to the sections it used: click one to read that section. Questions that have nothing to do with HUNT get an answer too.</li>
+<li>A follow-up question carries the last six questions and answers, so "and how do I undo that?" works. <b>New conversation</b> starts over; the old one is kept in <code>80-terminal/.run/ask/history/</code>. <b>Stop</b> ends an answer. Switching screens doesn't: the answer keeps arriving.</li>
+<li>From the command line, <code>ASK how do I approve a T2 action?</code> opens ASK and sends the question.</li>
+</ul>
+<div class="note"><b>What Claude sees here.</b> Only this manual, your question and the conversation so far. It runs with no tools, no MCP servers and no slash commands, in <code>~/.cache/hunt-ask</code>, outside the workspace: it can't read your files, programs, HELM or secrets, and it can't run anything. So it doesn't know where your hunt stands either: for "what should I do now?", read HOME or run <code>/abc</code>. When the manual doesn't cover something about HUNT, it says so instead of guessing.</div>
+<div class="tip"><b>Cost.</b> The first question sends the whole manual (about 30,000 tokens); questions in the following hour or so read it from Claude's cache. Measured with Opus at low effort: about $0.25 for the first question, then about one cent each. Each answer shows its own cost under it. Change the model (<code>ask_model</code>, empty means your Claude Code default), the effort (<code>ask_effort</code>, default <code>low</code>) or how many earlier turns go along (<code>ask_history_turns</code>, default 6) in <code>80-terminal/config.json</code>.</div>
+
 <h3 id="s-logs" class="screen-head"><span class="scr">LOGS</span> Command log and anti-bot blocks</h3>
 <figure class="shot"><img src="img/logs.png" alt="LOGS screen: agent-actions.log with T2 lines in red" width="1600" height="950" loading="lazy"></figure>
 <div class="tbl"><table>
@@ -978,7 +1005,7 @@ screenshots  | T1   | screenshots | --redirects --no-eyeballer | aquatone + EyeB
 
 <section id="agents">
 <h2><span class="num">8</span>Claude agents</h2>
-<p>Agents are Claude Code subagents defined in <code>.claude/agents/</code>, with their full roles in <code>40-agents/roles/</code>. They read the pipelines' summaries, reason, and write candidates, rankings, drafts and requests. <b>An agent runs only when you ask for it</b>, and finishing one never starts the next: each ends with a one-line suggestion of what to run next.</p>
+<p>Agents are Claude Code subagents defined in <code>.claude/agents/</code>, with their full roles in <code>40-agents/roles/</code>. They read the pipelines' summaries, reason, and write candidates, rankings, drafts and requests. <b>An agent runs only when you ask for it</b>, and finishing one never starts the next: each ends with a one-line suggestion of what to run next. (<a href="#s-ask">ASK</a> isn't an agent: it answers questions from this manual and can't act.)</p>
 <div class="tbl"><table>
 <thead><tr><th>Agent</th><th>Job</th><th>Max tier</th><th>Writes</th><th>Cost</th></tr></thead>
 <tbody>
@@ -1099,7 +1126,7 @@ what now?          <span class="c"># the free abc briefing, launches nothing</sp
 <tr><td><code>50-targets/</code></td><td class="wrap1">One link per program, pointing to <code>~/Desktop/Hunts/&lt;name&gt;/</code>; <code>_template/</code> is the blueprint</td><td class="wrap1">see below</td></tr>
 <tr><td><code>60-knowledge/</code></td><td class="wrap1">Methodology, checklists per bug class and feature, cheatsheets, writeups, lessons learned</td><td class="wrap1">agents append lessons</td></tr>
 <tr><td><code>70-reports/</code></td><td class="wrap1">The finding and report templates; <code>submissions.csv</code></td><td class="wrap1">only you edit the tracker</td></tr>
-<tr><td><code>80-terminal/</code></td><td class="wrap1">HUNT itself: <code>desktop/</code> (the window, Rust), <code>frontend/</code> (the screens), <code>backend/</code> (the old version), <code>config.json</code>, <code>.run/</code> (logs, PIDs)</td><td class="wrap1">you</td></tr>
+<tr><td><code>80-terminal/</code></td><td class="wrap1">HUNT itself: <code>desktop/</code> (the window, Rust), <code>frontend/</code> (the screens), <code>backend/</code> (the old version), <code>ask.py</code> (ASK: the manual search and the Claude runs), <code>config.json</code>, <code>.run/</code> (logs, PIDs; <code>ask/</code> holds ASK's conversation and its history)</td><td class="wrap1">you</td></tr>
 <tr><td><code>99-archive/</code></td><td class="wrap1">Closed programs</td><td class="wrap1">you</td></tr>
 <tr><td><code>.secrets/</code></td><td class="wrap1"><code>api-keys.env</code>, <code>targets/&lt;t&gt;.env</code> (test accounts), <code>targets/&lt;t&gt;.cookies.json</code> (req's cookie jar). Owner-only permissions</td><td class="wrap1">you; agents load into the environment only</td></tr>
 <tr><td><code>MANUAL/</code></td><td class="wrap1">This manual</td><td class="wrap1">you</td></tr>
@@ -1143,6 +1170,7 @@ what now?          <span class="c"># the free abc briefing, launches nothing</sp
 <tr><td><code>req</code> with loud failures and a block log</td><td class="wrap1">Silent "nothing found" when a host was actually blocked</td></tr>
 <tr><td>An action log line for every command</td><td class="wrap1">Not knowing what was sent, by whom, under which approval</td></tr>
 <tr><td>Whitelisted jobs only: fixed pipeline flags, validated tunables, fixed agent prompts; one job per program</td><td class="wrap1">A typed command or a crafted file name running something arbitrary</td></tr>
+<tr><td>ASK's Claude runs with no tools, no MCP servers and no slash commands, outside the workspace</td><td class="wrap1">A help-desk question reading your files or acting on a target</td></tr>
 <tr><td>The validator gets only the target and the file path</td><td class="wrap1">An agent being talked into agreeing with the hunter</td></tr>
 <tr><td>Target content treated as data</td><td class="wrap1">Prompt injection from pages, scripts or DNS records</td></tr>
 <tr><td>Secrets never shown, logged or served; test accounts go straight from the wizard into an owner-only file</td><td class="wrap1">Credentials leaking into notes, logs or reports</td></tr>
@@ -1167,6 +1195,7 @@ what now?          <span class="c"># the free abc briefing, launches nothing</sp
 <tr><td>bypass-403 asks for approval again</td><td class="wrap1">The approved plan was already used (one approval, one run), it changed since you approved it (hash mismatch), or it expired. The new request names a new plan; read it and approve again.</td></tr>
 <tr><td>origin-finder lists candidates it didn't test</td><td class="wrap1">They're out of scope (<i>Needs your scope decision</i>). Add an address to the scope only if the program clearly owns and includes it.</td></tr>
 <tr><td>AGNT: "claude isn't on PATH"</td><td class="wrap1">Set <code>claude_bin</code> in <code>80-terminal/config.json</code> to the full path of the <code>claude</code> command.</td></tr>
+<tr><td>ASK: an answer ends in a red error</td><td class="wrap1">The text is Claude Code's own message. "Not logged in": run <code>claude</code> once in a terminal and log in. "isn't on PATH": set <code>claude_bin</code> as above. The manual search keeps working either way.</td></tr>
 <tr><td>An agent run stalls on permissions</td><td class="wrap1">Headless runs can't answer permission prompts. Allow the workspace scripts in <code>.claude/settings.json</code> (the <code>/fewer-permission-prompts</code> skill in Claude Code helps).</td></tr>
 <tr><td>Create session stays disabled</td><td class="wrap1">The name isn't valid (lowercase letters, digits, <code>. _ -</code>) or the in-scope list is empty.</td></tr>
 <tr><td>A T1 pipeline refuses to run</td><td class="wrap1"><code>program.md</code> says max tier T0 (passive only), or its status isn't active.</td></tr>
@@ -1230,7 +1259,9 @@ req cookies import|show|clear &lt;t&gt; …</code></pre>
 <pre><code>hunt   hunt --fg   hunt --build   hunt --old [--no-open|--dev]
 HUNT_GPU=1 hunt                                       <span class="c"># let WebKit use GPU compositing (off by default)</span>
 HUNTS_DIR=&lt;dir&gt; hunt                                  <span class="c"># keep session folders somewhere other than ~/Desktop/Hunts</span>
-80-terminal/desktop/target/release/hunt-api GET /api/&lt;path&gt;   <span class="c"># any read-only screen data as JSON</span></code></pre>
+80-terminal/desktop/target/release/hunt-api GET /api/&lt;path&gt;   <span class="c"># any read-only screen data as JSON</span>
+80-terminal/ask.py find &lt;words&gt; | show &lt;id&gt;           <span class="c"># ASK's manual search (free, no AI)</span>
+80-terminal/ask.py "&lt;question&gt;"                        <span class="c"># ask Claude from a shell (uses tokens)</span></code></pre>
 </section>
 
 <section id="glossary">

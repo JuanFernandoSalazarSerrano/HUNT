@@ -274,6 +274,13 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
             ("GET", ["api", "pipelines"]) => Ok(crate::pipes::listing()),
             ("PUT", ["api", "pipelines"]) => crate::pipes::put(&body::<TextBody>(&b)?.text),
             ("POST", ["api", "intel"]) => crate::pipes::intel(&body::<IntelBody>(&b)?.q),
+            ("GET", ["api", "ask"]) => crate::ask::state(),
+            ("GET", ["api", "ask", "info"]) => crate::ask::info(),
+            ("GET", ["api", "ask", "find"]) => crate::ask::find(&opt("q").unwrap_or_default()),
+            ("GET", ["api", "ask", "section"]) => crate::ask::show(&opt("id").unwrap_or_default()),
+            ("POST", ["api", "ask"]) => crate::ask::start(&body::<IntelBody>(&b)?.q),
+            ("POST", ["api", "ask", "stop"]) => crate::ask::stop(),
+            ("POST", ["api", "ask", "new"]) => crate::ask::new(),
             ("GET", ["api", "proxies"]) => Ok(crate::proxies::state()),
             ("POST", ["api", "proxies", "start"]) => {
                 let x: ProxyBody = body(&b)?;

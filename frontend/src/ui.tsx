@@ -13,6 +13,7 @@ export const SCREENS: { code: string; key?: string; title: string; needsSession?
   { code: "HITL", key: "F7", title: "Approvals waiting on you" },
   { code: "HELM", key: "F12", title: "Steering every agent reads first" },
   { code: "PRXY", title: "Helper proxies and the OOB listener" },
+  { code: "ASK", title: "Questions about HUNT or anything (Claude answers use tokens)" },
   { code: "FIND", key: "F8", title: "Findings, from candidate to report", needsSession: true },
   { code: "AGNT", key: "F9", title: "Claude agents (uses tokens)", needsSession: true },
   { code: "REQ", key: "F10", title: "Send one request through req", needsSession: true },

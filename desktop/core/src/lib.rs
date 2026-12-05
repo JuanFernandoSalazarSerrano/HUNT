@@ -6,6 +6,7 @@
 //! agents are launched only on an explicit confirmed request, secrets are never served.
 
 pub mod agents;
+pub mod ask;
 pub mod data;
 pub mod events;
 pub mod helm;

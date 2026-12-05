@@ -1,8 +1,9 @@
-//! HUNT v2 checks (HELM + PRXY + pipelines.conf). Not a normal test: it starts processes and writes files, so it only runs when
+//! HUNT v2 checks (HELM + PRXY + pipelines.conf + ASK). Not a normal test: it starts processes and writes files, so it only runs when
 //! asked, against a scratch copy of the workspace:
 //!   HUNT_ROOT=<scratch>/Tools HUNTS_DIR=<scratch>/Hunts PATH=<scratch>/fakebin:$PATH \
 //!     cargo test --test v2 -- --ignored --nocapture --test-threads 1
-//! The scratch copy needs the test proxies in 10-tools/06-proxy/test/ and a fake interactsh-client on PATH.
+//! The scratch copy needs the test proxies in 10-tools/06-proxy/test/, and a fake interactsh-client and a fake claude
+//! (stream-json, no login, no tokens) on PATH.
 
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -327,4 +328,82 @@ async fn pipelines() {
         }
     }
     println!("PIPELINES ok");
+}
+
+/// The fake `claude` processes still alive (a stopped answer must not leave one behind).
+fn fake_claudes() -> usize {
+    std::fs::read_dir("/proc").map(|rd| rd.flatten().filter(|e| {
+        // one argument IS the fake (python3 <scratch>/fakebin/claude …); a shell whose script mentions it doesn't count
+        std::fs::read(e.path().join("cmdline")).map(|c| c.split(|b| *b == 0).any(|a| a.ends_with(b"/fakebin/claude"))).unwrap_or(false)
+    }).count()).unwrap_or(0)
+}
+
+async fn ask_settled(secs: u64) -> Value {
+    let t0 = std::time::Instant::now();
+    loop {
+        let t = ok("GET", "/api/ask", Value::Null).await;
+        if t["running"] == false {
+            return t;
+        }
+        assert!(t0.elapsed().as_secs() < secs, "the answer never finished: {t}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore]
+async fn ask() {
+    let r = root();
+    println!("ASK");
+    let run = r.join("80-terminal/.run/ask");
+    let _ = std::fs::remove_file(run.join("thread.json"));
+    let i = ok("GET", "/api/ask/info", Value::Null).await;
+    assert!(i["manual"]["sections"].as_u64().unwrap() > 20, "{i}");
+    assert!(i["claude"].as_str().unwrap_or("").contains("fakebin"), "the fake claude must come first on PATH: {}", i["claude"]);
+
+    // free: the manual search and one section
+    let f = ok("GET", "/api/ask/find?q=kill%20switch", Value::Null).await;
+    assert_eq!(f["hits"][0]["id"], "stop", "{f}");
+    assert_eq!(ok("GET", "/api/ask/find?q=", Value::Null).await["hits"], json!([]));
+    let s = ok("GET", "/api/ask/section?id=p-intel", Value::Null).await;
+    assert!(s["text"].as_str().unwrap().contains("SecurityContext"), "{s}");
+    refused("GET", "/api/ask/section?id=nope", Value::Null, 404, "no section").await;
+    refused("GET", "/api/ask/section?id=..%2Fx", Value::Null, 400, "bad section id").await;
+    refused("POST", "/api/ask", json!({"q": "  "}), 409, "question").await;
+    refused("POST", "/api/ask", json!({"q": "x".repeat(4001)}), 409, "under 4000").await;
+
+    // an answer streams in the background; a second question waits; Stop ends it and its claude
+    ok("POST", "/api/ask", json!({"q": "SLOW one"})).await;
+    refused("POST", "/api/ask", json!({"q": "two"}), 409, "still answering").await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let t = ok("GET", "/api/ask", Value::Null).await;
+    assert_eq!(t["running"], true, "{t}");
+    assert!(!t["turns"][0]["a"].as_str().unwrap().is_empty(), "the answer streams in as it's written: {t}");
+    refused("POST", "/api/ask/new", Value::Null, 409, "Stop first").await;
+    ok("POST", "/api/ask/stop", Value::Null).await;
+    let t = ok("GET", "/api/ask", Value::Null).await;
+    assert_eq!((t["running"].clone(), t["turns"][0]["state"].clone()), (json!(false), json!("stopped")), "{t}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fake_claudes(), 0, "Stop left a claude running");
+
+    // a whole answer, then a follow-up that carries it, then a failure
+    ok("POST", "/api/ask", json!({"q": "How do I stop everything?"})).await;
+    let t = ask_settled(15).await;
+    let last = &t["turns"][1];
+    assert_eq!(last["state"], "done", "{t}");
+    assert!(last["a"].as_str().unwrap().contains("[§stop]") && last["a"].as_str().unwrap().contains("earlier turns: 0"), "{last}");
+    assert_eq!((last["model"].clone(), last["cost"].clone()), (json!("claude-fake-1"), json!(0.0104)));
+    ok("POST", "/api/ask", json!({"q": "And how do I release it?"})).await;
+    let t = ask_settled(15).await;
+    assert!(t["turns"][2]["a"].as_str().unwrap().contains("earlier turns: 1"), "the follow-up carries the done turn: {t}");
+    ok("POST", "/api/ask", json!({"q": "FAIL please"})).await;
+    let t = ask_settled(15).await;
+    assert_eq!(t["turns"][3]["state"], "error");
+    assert!(t["turns"][3]["err"].as_str().unwrap().contains("simulated failure"), "claude's own error is shown: {t}");
+
+    // a new conversation keeps the old one in history/
+    ok("POST", "/api/ask/new", Value::Null).await;
+    assert_eq!(ok("GET", "/api/ask", Value::Null).await["turns"], json!([]));
+    assert!(std::fs::read_dir(run.join("history")).unwrap().count() >= 1);
+    println!("  ASK ok");
 }

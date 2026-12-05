@@ -279,3 +279,40 @@ table.t tr.sel td { background: var(--sel); }
 .modal pre.intel { white-space: pre-wrap; font-size: 12px; line-height: 1.45; margin: 8px 0; }
 .tag.link { cursor: pointer; }
 .tag.link:hover { border-color: var(--amber); color: var(--amber); }
+
+/* ASK: questions about HUNT, answered from the manual */
+.qa-log { flex: 1; min-height: 80px; overflow: auto; border-top: 1px solid var(--rule); padding-top: 6px; }
+.qa-empty { display: flex; flex-direction: column; gap: 10px; padding: 2px 0; }
+.qa-ex { display: flex; flex-wrap: wrap; gap: 4px; }
+.qa-ex .btn { text-align: left; border-color: var(--rule); }
+.qa-turn { padding: 4px 0 10px; border-bottom: 1px solid var(--rule-soft); margin-bottom: 6px; }
+.qa-q, .qa-a { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; }
+.qa-q { margin-bottom: 4px; }
+.qa-q .qa-text { color: var(--value); font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+.qa-who { color: var(--amber); font-size: 11px; padding-top: 1px; }
+.qa-a .qa-who { color: var(--key); }
+.qa-md { color: var(--value); max-width: 96ch; overflow-wrap: anywhere; }
+.qa-md p { margin: 0 0 6px; }
+.qa-md ul, .qa-md ol { margin: 0 0 6px; padding-left: 18px; }
+.qa-md li { margin: 1px 0; }
+.qa-pre { background: var(--field); border: 1px solid var(--rule); padding: 4px 8px; margin: 0 0 6px; color: var(--soft); }
+.qa-cite { font-size: 11px; white-space: nowrap; }
+.qa-caret { color: var(--amber); animation: qa-blink 1s steps(1) infinite; }
+@keyframes qa-blink { 50% { opacity: 0; } }
+.qa-meta { font-size: 11px; margin-top: 2px; }
+.qa-hits { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; }
+.qa-input { flex-wrap: nowrap; align-items: stretch; }
+.qa-input textarea { flex: 1; width: auto; min-width: 0; resize: none; }
+.qa-section { max-width: 100ch; }
+@media (prefers-reduced-motion: reduce) { .qa-caret { animation: none; } }
+
+/* Ctrl+F: find on screen */
+.findbar { position: fixed; top: 76px; right: 10px; z-index: 60; display: flex; gap: 6px; align-items: center;
+  background: #050505; border: 1px solid var(--amber); padding: 4px 6px; box-shadow: 0 4px 18px rgba(0,0,0,.6); }
+.findbar input.in { width: 240px; }
+.findbar .count { min-width: 9ch; text-align: right; color: var(--soft); white-space: nowrap; }
+.findbar .hint { cursor: help; padding: 0 2px; }
+::highlight(hunt-find) { background-color: rgba(255, 210, 0, .32); color: var(--value); }
+::highlight(hunt-find-cur) { background-color: var(--amber); color: #000; }
+[data-find="hit"] { outline: 1px solid rgba(255, 210, 0, .75); outline-offset: 1px; }   /* find.tsx: where WebKit can't highlight */
+[data-find="cur"] { outline: 2px solid var(--amber); outline-offset: 2px; }

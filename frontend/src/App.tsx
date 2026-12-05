@@ -21,10 +21,12 @@ import Journal from "./screens/Journal";
 import Paint from "./screens/Paint";
 import Helm, { activeApprovals, useHelm } from "./screens/Helm";
 import Prxy from "./screens/Prxy";
+import AskScreen from "./screens/Ask";
+import FindBar from "./find";
 
 const VIEWS: Record<string, () => JSX.Element> = {
   HOME: Home, NEW: Wizard, SCOP: Scope, RECN: Recon, SURF: Surf, URLS: Urls, HUNT: Hunt, HITL: Hitl,
-  FIND: Find, AGNT: Agents, REQ: Req, LOGS: Logs, JRNL: Journal, PAINT: Paint, HELM: Helm, PRXY: Prxy,
+  FIND: Find, AGNT: Agents, REQ: Req, LOGS: Logs, JRNL: Journal, PAINT: Paint, HELM: Helm, PRXY: Prxy, ASK: AskScreen,
 };
 type Layout = "l1" | "l2" | "l4";
 
@@ -129,7 +131,7 @@ export default function App() {
     });
   }, [setCur]);
 
-  // file-change feed → refetch only what changed. Keys: "global", "proxies", "<session>/<area>" (desktop core),
+  // file-change feed → refetch only what changed. Keys: "global", "proxies", "@ask", "@manual", "<session>/<area>" (desktop core),
   // or a plain "<session>" (the old Python server) meaning everything in that session.
   useEffect(() => {
     const es = sse("/api/events");
@@ -139,6 +141,8 @@ export default function App() {
       let tape = false;
       for (const k of keys) {
         if (k === "global") { tape = true; ["state", "sessions", "hitl", "helm", "pipelines"].forEach((q) => qc.invalidateQueries({ queryKey: [q] })); continue; }
+        if (k === "@ask") { qc.invalidateQueries({ queryKey: ["ask"] }); continue; }
+        if (k === "@manual") { ["ask-info", "ask-find", "ask-section"].forEach((q) => qc.invalidateQueries({ queryKey: [q] })); continue; }
         if (k === "proxies") { tape = true; qc.invalidateQueries({ queryKey: ["proxies"] }); qc.invalidateQueries({ queryKey: ["state"] }); continue; }
         const [t, area] = k.split("/");
         if (!area) changed.set(t, null);
@@ -189,7 +193,8 @@ export default function App() {
       c.push([`RUN ${p.name.toUpperCase()}`, `${p.label}: start this free pipeline (${p.tier})`]);
       for (const f of p.flags) c.push([`RUN ${p.name.toUpperCase()} ${f.toUpperCase()}`, `${p.label} with ${f}`]);
     }
-    c.push(["INTEL ", "look up a CVE, product, package or technology version in SecurityContext (free)"], ["STOP", stopOn ? "release the kill switch" : "kill switch: halt all active work"],
+    c.push(["ASK ", "ask a question about HUNT or anything (Claude, from the manual: uses tokens)"],
+      ["INTEL ", "look up a CVE, product, package or technology version in SecurityContext (free)"], ["STOP", stopOn ? "release the kill switch" : "kill switch: halt all active work"],
       ["LAYOUT 1", "one pane"], ["LAYOUT 2", "two panes"], ["LAYOUT 4", "four panes"], ["CLOSE", "end this sitting and write the journal entry"], ["HELP", "list the commands"]);
     return c;
   }, [names, stopOn, pipeList]);
@@ -206,9 +211,16 @@ export default function App() {
     const up = toks.map((t) => t.toUpperCase());
     try {
       if (up[0] === "HELP" || up[0] === "?") {
-        flash("<session> <screen>, <screen>, RUN <pipeline>, INTEL <cve|product|package|tech version>, STOP, LAYOUT 1|2|4, 1 to 4 to focus a pane, CLOSE"); return;
+        flash("<session> <screen>, <screen>, RUN <pipeline>, ASK <question>, INTEL <cve|product|package|tech version>, STOP, LAYOUT 1|2|4, 1 to 4 to focus a pane, CLOSE, Ctrl+F to find on screen"); return;
       }
       if (up[0] === "STOP") { await toggleStop(); return; }
+      if (up[0] === "ASK" && toks.length > 1) {
+        const question = raw.trim().replace(/<GO>/gi, "").replace(/^ask\s+/i, "");
+        go("ASK");
+        await api("/api/ask", { body: { q: question } });
+        qc.invalidateQueries({ queryKey: ["ask"] });
+        return;
+      }
       if (up[0] === "INTEL") {
         const what = raw.trim().replace(/<GO>/gi, "").split(/\s+/).slice(1).join(" ");
         if (!what) throw new Error("INTEL <what>: a CVE id, vendor:product@version, npm/name@version, owner/repo, or a technology and version (nginx 1.18.0)");
@@ -339,7 +351,7 @@ export default function App() {
             </div>
           )}
           <span className="prompt">{(cur || "hunt").toUpperCase()}</span>
-          <input ref={cmdRef} value={cmd} spellCheck={false} aria-label="Command" style={/^intel\s/i.test(cmd) ? { textTransform: "none" } : undefined}
+          <input ref={cmdRef} value={cmd} spellCheck={false} aria-label="Command" style={/^(intel|ask)\s/i.test(cmd) ? { textTransform: "none" } : undefined}
             placeholder="Type a command, like SURF or RUN map. Press / to jump here."
             onChange={(e) => { setCmd(e.target.value); setMenuOpen(true); }}
             onFocus={() => setMenuOpen(true)} onBlur={() => setTimeout(() => setMenuOpen(false), 120)}
@@ -355,6 +367,7 @@ export default function App() {
       </div>
       {asking && <AskModal a={asking.a} done={(v) => { asking.res(v); setAsking(null); }} />}
       {intelQ && <IntelModal key={intelQ} q={intelQ} onClose={() => setIntelQ(null)} onAsk={setIntelQ} />}
+      <FindBar />
     </Ctx.Provider>
   );
 }

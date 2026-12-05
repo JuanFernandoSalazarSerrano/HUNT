@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import agents, data, helmio, hitl, jobs, pipesio, sessions
+from . import agents, askio, data, helmio, hitl, jobs, pipesio, sessions
 from .paths import HITL, ROOT, STOP, TARGETS, TERM, abc_mod, rel_root, tdir
 from .programfile import Wizard, render
 
@@ -110,7 +110,8 @@ async def events(request: Request):
                     h.update(b"-")
             return h.hexdigest()[:10]
         out = {"global": sig(HITL / "pending", HITL / "approved", HITL / "rejected", STOP, TARGETS, HITL / "HELM.md", pipesio.FILE)
-                         + str(sum(1 for j in jobs.JOBS.values() if j.ended is None))}
+                         + str(sum(1 for j in jobs.JOBS.values() if j.ended is None)),
+               "@ask": sig(TERM / ".run/ask/thread.json"), "@manual": sig(TERM / "docs/manual/index.html")}   # '@': never a session name
         for d in TARGETS.iterdir() if TARGETS.is_dir() else []:
             if d.is_dir() and d.name != "_template":
                 out[d.name] = sig(d, d / "logs", d / "recon/http", d / "recon/subdomains", d / "recon/js", d / "scans",
@@ -269,6 +270,42 @@ class IntelBody(BaseModel):
 @app.post("/api/intel")
 def intel(b: IntelBody):
     return pipesio.intel(b.q)
+
+
+# ---------------- ASK: the manual (free) and Claude's answers ----------------
+@app.get("/api/ask")
+def ask_state():
+    return askio.state()
+
+
+@app.get("/api/ask/info")
+def ask_info():
+    return askio.info()
+
+
+@app.get("/api/ask/find")
+def ask_find(q: str = ""):
+    return askio.find(q)
+
+
+@app.get("/api/ask/section")
+def ask_section(id: str = ""):
+    return askio.show(id)
+
+
+@app.post("/api/ask")
+def ask_start(b: IntelBody):
+    return askio.start(b.q)
+
+
+@app.post("/api/ask/stop")
+def ask_stop():
+    return askio.stop()
+
+
+@app.post("/api/ask/new")
+def ask_new():
+    return askio.new()
 
 
 # ---------------- PRXY: only in the HUNT window ----------------

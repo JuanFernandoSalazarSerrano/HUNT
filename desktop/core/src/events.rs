@@ -85,6 +85,10 @@ pub fn fingerprint() -> BTreeMap<String, String> {
                   hitl.join("HELM.md"), crate::pipes::path()]);
     out.insert("global".to_string(), g + &jobs::running_count().to_string());
     out.insert("proxies".to_string(), crate::proxies::signature());
+    // ASK's conversation (a question asked from a shell or the old version shows up too) and the manual it answers from.
+    // '@' can't start a session name, so these never clash with the old server's plain "<session>" keys.
+    out.insert("@ask".to_string(), sig(&[p().term.join(".run/ask/thread.json")]));
+    out.insert("@manual".to_string(), sig(&[p().term.join("docs/manual/index.html")]));
     for d in all_target_dirs() {
         let t = util::file_name(&d);
         for (area, rels) in AREAS {

@@ -74,7 +74,9 @@ HUNT is your hand: it writes only where a human action belongs.
 - in a session: `program.md` and `scope/` (old versions in `scope/.history/`), `session.json` (sittings),
   `notes/journal.md`, `notes/attack-surface.md` (HUNT screen), `notes/sketches/`, finding moves between the
   `findings/` and `reports/` folders, and `logs/terminal-jobs.jsonl` (every job it ran, with cost)
-- inside this repository: `.run/` (the single-instance lock, the window log, proxy PIDs and logs)
+- inside this repository: `.run/` (the single-instance lock, the window log, proxy PIDs and logs, and `ask/`: ASK's
+  conversation, its history and the manual's index)
+- `~/.cache/hunt-ask/`: an empty folder ASK runs `claude` in, so Claude Code loads nothing from the workspace
 
 It never edits `scope-check.py`, `hitl-request.sh` or anything under `.secrets/` except the wizard's new file.
 
@@ -86,6 +88,7 @@ It never edits `scope-check.py`, `hitl-request.sh` or anything under `.secrets/`
 | the screens | Node.js and npm: `cd 80-terminal/frontend && npm ci` once after cloning |
 | the workspace scripts | Python 3; `req` needs `curl_cffi` to send requests |
 | the agents (AGNT) | Claude Code's `claude` command on PATH, or its full path as `claude_bin` in `config.json` |
+| ASK's answers | the same `claude`, logged in. ASK's manual search needs nothing |
 | `hunt --old` only | Python `fastapi` and `uvicorn` |
 
 ## 5. Install
@@ -117,8 +120,9 @@ Environment variables:
 | `HUNT_PORT` | `7777` | the port of `hunt --old` |
 
 `config.json`: `claude_bin` (the `claude` command), `max_turns`, `model` (empty = Claude Code's default),
-`agent_extra_args` (default `--permission-mode acceptEdits`), and `watch_apps` (apps PRXY only watches, such as Burp
-and Caido: a process name pattern and a port).
+`agent_extra_args` (default `--permission-mode acceptEdits`), `watch_apps` (apps PRXY only watches, such as Burp
+and Caido: a process name pattern and a port), and for ASK `ask_model` (empty = Claude Code's default), `ask_effort`
+(default `low`) and `ask_history_turns` (earlier questions and answers sent along, default 6).
 
 ## 7. Check the connection
 
@@ -147,7 +151,7 @@ for l in /tmp/ws/50-targets/*; do [ -L "$l" ] && ln -sfn "/tmp/ws/Hunts/$(basena
 ls -l /tmp/ws/50-targets/                                                        # check: every link ends in /tmp/ws/Hunts
 export HUNT_ROOT=/tmp/ws HUNTS_DIR=/tmp/ws/Hunts
 cd <workspace>/80-terminal/desktop && cargo test --locked             # unit tests
-cargo test --test v2 -- --ignored --test-threads 1                     # HELM + PRXY, writes files in the copy
+cargo test --test v2 -- --ignored --test-threads 1                     # HELM + PRXY + pipelines + ASK, writes files in the copy
 ```
 
 The v2 test also needs test proxies in the copy's `10-tools/06-proxy/test/` and a fake `interactsh-client` first

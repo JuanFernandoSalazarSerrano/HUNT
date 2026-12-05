@@ -66,10 +66,17 @@ If the window can't be built, `hunt` says why and starts the browser version.
 | F11 | PAINT | sketch board: pen, eraser, 6 colors, undo (Ctrl+Z). Kept per session in the window's storage; **Save to session** writes `notes/sketches/sketch_<ts>.png` (no session: `~/Downloads/sketch_<ts>.png`) |
 | F12 | HELM | the steering wheel: `00-hitl/HELM.md` (global) and `50-targets/<t>/HELM.md` (session). Every agent reads them first. Lines under `## Approvals` (`- what \| hosts \| rate`) are standing T2 approvals until you delete them; the tab shows each one's age and why a malformed line is ignored. Saving asks first and lists new approval lines. Old versions in `.helm-history/` |
 | | PRXY | helper proxies and the OOB listener: every `proxy.json` under `10-tools/06-proxy/` and `10-tools/07-oob-callbacks/` (ja4 impersonator, interactsh). Start / Stop / Restart with the options it declares, state (UP, STARTING, NOT LISTENING, OUTSIDE HUNT, DIED), PID, uptime, log tail, values to copy (interactsh's callback domain), the Burp setup lines. Burp and Caido are watched only (`watch_apps` in `config.json`). Window only: `hunt --old` shows a notice |
+| | ASK | questions about HUNT, or anything. Free: the manual sections matching your words appear as you type (no AI, nothing leaves the machine). **Ask Claude** sends the question and the manual (`docs/manual/index.html`) to `claude -p` with no tools, no MCP and no slash commands, in `~/.cache/hunt-ask` (outside the workspace: no files, no HELM, no secrets). The answer streams in with `§` links that open the section. Follow-ups carry the last turns; **New conversation** keeps the old one in `.run/ask/history/`. ~$0.25 for the first question, then ~1 cent while cached (Opus, low effort). `config.json`: `ask_model`, `ask_effort`, `ask_history_turns` |
 | | LOGS · JRNL · NEW | agent-actions / blocks / pipeline logs · journal & sitting · wizard |
 
 Command line (`/` to focus): `ACME SURF` · `HITL` · `RUN map` · `RUN recon-active --permute` · `STOP` ·
-`INTEL nginx 1.18.0` (known vulnerabilities, free, from SecurityContext) · `LAYOUT 1|2|4` · `1`–`4` (focus pane) · `CLOSE` · `HELP`. Each pane can show any screen (click its code).
+`INTEL nginx 1.18.0` (known vulnerabilities, free, from SecurityContext) · `ASK how do I …?` (opens ASK and asks Claude) ·
+`LAYOUT 1|2|4` · `1`–`4` (focus pane) · `CLOSE` · `HELP`. Each pane can show any screen (click its code).
+
+**Ctrl+F** finds text on screen, in every pane and open window (the tape excepted). Selected text is searched first.
+Every match is highlighted, the current one orange ("4 of 7"); a match on a button or checkbox label outlines it, since
+WebKit can't color text there. ↓/Enter next, ↑/Shift+Enter previous (wraps), Ctrl+G / Ctrl+Shift+G from anywhere,
+**Aa** match case, Esc closes. SURF and URLS draw only visible rows: use their filter boxes for the whole list.
 
 ## Guardrails
 - Window: no listening port at all, so nothing on the network or in a browser can reach it. The screens talk to the
@@ -123,21 +130,23 @@ workspace scripts in `.claude/settings.json` (the `/fewer-permission-prompts` sk
 the same paths, JSON and error statuses: `sessions.rs`, `programfile.rs`, `data.rs`, `hitl.rs`, `jobs.rs` (runner, live
 output, tree kill), `agents.rs`, `events.rs`, `router.rs`, plus v2's `helm.rs` (read/save HELM with history; the
 approval rules come from `30-automation/scripts/helm.py` through `bridge.py`) and `proxies.rs` (PRXY: `proxy.json`
-discovery, start/stop/reap, port owners from `/proc`, Burp/Caido watch). `src-tauri/` is the window (`main.rs`: IPC commands, nav guard,
+discovery, start/stop/reap, port owners from `/proc`, Burp/Caido watch), and `ask.rs` (ASK: runs `../ask.py`, which
+holds the manual search, the Claude run and the conversation for the window, `--old` and the shell alike). `src-tauri/` is the window (`main.rs`: IPC commands, nav guard,
 single instance, close prompt). `bridge.py` runs `scope-check`, `req.parse_program` and `abc.py`'s cost table from the
 original Python, so those rules exist once. `hunt-api GET /api/...` (in `desktop/target/release/`) prints any read
 endpoint as JSON for scripts; it refuses writes.
 Tests: `cd desktop && cargo test --locked` (unit), plus `core/tests/drive.rs` (replays API steps against a scratch copy)
-and `core/tests/v2.rs` (HELM + PRXY: `cargo test --test v2 -- --ignored --test-threads 1` with `HUNT_ROOT` on a scratch
-copy that has test proxies in `10-tools/06-proxy/test/` and a fake `interactsh-client` first on PATH).
+and `core/tests/v2.rs` (HELM + PRXY + pipelines + ASK: `cargo test --test v2 -- --ignored --test-threads 1` with
+`HUNT_ROOT` on a scratch copy that has test proxies in `10-tools/06-proxy/test/`, and a fake `interactsh-client` and a
+fake `claude` (stream-json, no login) first on PATH).
 Test against a copy of the workspace: `HUNT_ROOT=<copy> HUNTS_DIR=<copy>/Hunts` (never the real `00-hitl/`). The window,
 `hunt-api` and the core tests honour `HUNT_ROOT`; the `--old` server doesn't (it always serves the workspace it sits
 in, and writes its token to its own `.run/`), so test it only from a full copy of `Tools/`.
 `backend/app/` FastAPI (the `--old` version): `sessions.py` · `programfile.py` · `data.py` · `hitl.py` · `jobs.py` ·
-`agents.py` · `helmio.py` · `main.py` (PRXY there only answers "needs the window").
+`agents.py` · `helmio.py` · `askio.py` · `main.py` (PRXY there only answers "needs the window").
 `frontend/src/` React 18 + Vite + TanStack Query/Table/Virtual: `App.tsx` (tape, clock, F-keys, panes, command line,
 change feed), `ui.tsx` (shared parts + `AREAS_OF`), `pipes.ts` (the pipeline list from `GET /api/pipelines`, which reads
-`pipelines.conf`: `core/src/pipes.rs`, and `backend/app/pipesio.py` for `--old`; RECN, HOME and `RUN` share it), `screens/*.tsx`, `api.ts` (window IPC, or fetch + token in the browser).
+`pipelines.conf`: `core/src/pipes.rs`, and `backend/app/pipesio.py` for `--old`; RECN, HOME and `RUN` share it), `screens/*.tsx`, `find.tsx` (Ctrl+F: CSS Custom Highlight API, so React's DOM is never touched), `api.ts` (window IPC, or fetch + token in the browser).
 Both versions reuse `abc.py --json`, `req.parse_program`, `scope-check` and the pipelines.
 JSON Lines files (`httpx_*.jsonl`, `nuclei_*.jsonl`, `blocks.jsonl`…) are split on `\n` only, never with
 `splitlines`: a raw U+0085 or U+2028 inside a JSON string (a Windows-1252 "…" read as Latin-1 becomes U+0085) would
