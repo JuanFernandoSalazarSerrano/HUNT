@@ -207,6 +207,8 @@ pub fn tape(limit: usize) -> Value {
                 Some(Value::Object(m)) => util::num(m.get("cost_usd")),
                 _ => None,
             };
+            // an agent run that hit refusals is incomplete: say so, in red
+            let refused = j.get("meta").and_then(|m| m.get("refused")).and_then(Value::as_array).map(Vec::len).unwrap_or(0);
             let zero = json!(0);
             let ts = match util::or(j.get("ended"), util::or(j.get("started"), &zero)) {
                 Value::Number(n) => Value::Number(n.clone()),
@@ -217,7 +219,10 @@ pub fn tape(limit: usize) -> Value {
             if let Some(c) = cost.filter(|c| *c != 0.0) {
                 text += &format!(" ${c:.2}");
             }
-            push(ts, &t, if ok { "done" } else { "fail" }, text);
+            if refused > 0 {
+                text += &format!(" · {refused} refused");
+            }
+            push(ts, &t, if ok && refused == 0 { "done" } else { "fail" }, text);
         }
         for f in util::glob(&d, "findings/candidates/*.md") {
             if !verdict_re().is_match(&read_text(&f, 200_000)) {

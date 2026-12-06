@@ -1,7 +1,7 @@
 //! Launch Claude Code subagents headless from fixed prompt templates. The human's confirmed click is the
 //! explicit request (port of backend/app/agents.py).
 
-use crate::data::hunt_get;
+use crate::data::{hunt_get, term_py};
 use crate::paths::{p, rel_root, tdir};
 use crate::sessions::bridge;
 use crate::util::{self, py_str};
@@ -12,9 +12,11 @@ use std::fs;
 pub const AGENTS: &[&str] = &["recon", "mapper", "scanner", "hunter", "validator", "reporter", "monitor"];
 
 fn defaults() -> Map<String, Value> {
-    // headless runs can't answer permission prompts. acceptEdits lets agents write notes/candidates; Bash
-    // still follows your Claude Code permission settings (.claude/settings*.json). Tune here if runs stall.
-    match json!({"claude_bin": "claude", "max_turns": 60, "agent_extra_args": ["--permission-mode", "acceptEdits"], "model": ""}) {
+    // headless runs can't answer permission prompts. acceptEdits lets agents write notes/candidates; which shell
+    // commands they may run, and which files stay locked, comes from agentperms.py (AGNT → Permissions).
+    // agent_direct: run the role itself (`claude --agent <role>`), not a session that then launches it.
+    match json!({"claude_bin": "claude", "max_turns": 60, "agent_extra_args": ["--permission-mode", "acceptEdits"], "model": "",
+                 "agent_direct": true}) {
         Value::Object(m) => m,
         _ => unreachable!(),
     }
@@ -71,7 +73,35 @@ pub fn options(target: &str) -> R<Value> {
     let c = config();
     Ok(json!({"agents": AGENTS, "cost": cost_table()?, "classes": classes(), "candidates": list("findings/candidates"),
               "validated": list("findings/validated"), "hunt": hunt, "claude_found": util::which(&claude_bin(&c)).is_some(),
-              "config": c}))
+              "config": c, "last_run": last_run(&t)}))
+}
+
+/// The latest agent run on this target, with the commands Claude Code refused in it (AGNT and HOME show them).
+pub fn last_run(t: &std::path::Path) -> Value {
+    let Ok(text) = fs::read_to_string(t.join("logs/terminal-jobs.jsonl")) else { return Value::Null };
+    for line in text.lines().rev() {
+        let Ok(Value::Object(j)) = serde_json::from_str::<Value>(line) else { continue };
+        if j.get("kind").and_then(Value::as_str) != Some("agent") {
+            continue;
+        }
+        let meta = j.get("meta").cloned().unwrap_or(Value::Null);
+        return json!({"id": j.get("id"), "label": j.get("label"), "ended": j.get("ended"), "rc": j.get("rc"),
+                      "cost_usd": meta.get("cost_usd"), "refused": meta.get("refused").cloned().unwrap_or(json!([]))});
+    }
+    Value::Null
+}
+
+fn hunts_arg() -> String {
+    p().hunts.to_string_lossy().into_owned()
+}
+
+/// AGNT → Permissions: the list agents may run without asking, each entry checked, and what's always locked.
+pub fn permissions() -> R<Value> {
+    term_py("agentperms.py", &["show", "--hunts", &hunts_arg()], None)
+}
+
+pub fn permissions_put(body: &Value) -> R<Value> {
+    term_py("agentperms.py", &["set", "--hunts", &hunts_arg()], Some(&body.to_string()))
 }
 
 /// The fixed prompt, plus the HELM sentence every run gets (the steering is in the files, never in the prompt).
@@ -114,7 +144,7 @@ fn base_prompt(target: &str, agent: &str, cls: &str, file: &str, asset: &str) ->
     }
 }
 
-pub fn argv_for(prompt: &str) -> Vec<String> {
+pub fn argv_for(agent: &str, prompt: &str) -> R<Vec<String>> {
     let c = config();
     let turns = match c.get("max_turns") {
         Some(Value::Number(n)) => n.as_f64().map(|f| f.trunc() as i64).unwrap_or(60),
@@ -127,10 +157,17 @@ pub fn argv_for(prompt: &str) -> Vec<String> {
         argv.push("--model".into());
         argv.push(py_str(m));
     }
+    if c.get("agent_direct").map(util::truthy).unwrap_or(true) && AGENTS.contains(&agent) {
+        argv.push("--agent".into());
+        argv.push(agent.into());
+    }
+    // --add-dir, the headless note, --allowedTools …, --disallowedTools … (variadic: keep another flag after them)
+    let perms = term_py("agentperms.py", &["argv", "--hunts", &hunts_arg()], None)?;
+    argv.extend(perms.get("args").and_then(Value::as_array).into_iter().flatten().map(py_str));
     if let Some(Value::Array(a)) = c.get("agent_extra_args") {
         argv.extend(a.iter().map(py_str));
     }
-    argv
+    Ok(argv)
 }
 
 pub struct Launch<'a> {
@@ -144,10 +181,12 @@ pub struct Launch<'a> {
 
 pub fn launch(target: &str, l: Launch) -> R<Value> {
     let prompt = prompt_for(target, l.agent, l.cls, l.file, l.asset)?;
-    let argv = argv_for(&prompt);
+    let argv = argv_for(l.agent, &prompt)?;
     let cost = cost_table()?.get(l.agent).cloned().unwrap_or(json!("?"));
     if l.dry_run || !l.confirm {
-        return Ok(json!({"dry_run": true, "prompt": prompt, "argv": argv, "cost": cost, "cwd": p().root.to_string_lossy()}));
+        let perms = permissions()?;
+        return Ok(json!({"dry_run": true, "prompt": prompt, "argv": argv, "cost": cost, "cwd": p().root.to_string_lossy(),
+                         "allow": perms.get("allow"), "rules": perms.get("rules")}));
     }
     if util::which(&argv[0]).is_none() {
         return err(500, format!("{} not found on PATH", argv[0]));

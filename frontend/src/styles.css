@@ -351,3 +351,11 @@ div.f.ignored > :not(.fh):not(.hint) { opacity: .5; }
 .check.red { border-color: var(--down); background: #160302; } .check.red .lv { color: var(--down); }
 .check.yellow { border-color: var(--key); } .check.yellow .lv { color: var(--key); }
 .check.info { color: var(--soft); } .check.info .lv { color: var(--muted); }
+
+/* AGNT → Permissions */
+.perms { border-left: 2px solid #2c2c2c; padding: 2px 0 2px 10px; }
+.perms details summary { cursor: pointer; margin: 4px 0; }
+.tag.bad { color: #ffb3ad; background: #2a0604; }
+.tag.miss { color: var(--key); }
+.tag.risky { color: #ffb3ad; border: 1px solid var(--down); }
+code.refused { max-width: 70ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }

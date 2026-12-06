@@ -8,17 +8,20 @@ from fastapi import HTTPException
 
 from . import jobs
 from .data import hunt_get
-from .paths import ROOT, TERM, abc_mod, rel_root, tdir
+from .paths import HUNTS, ROOT, TERM, abc_mod, agentperms_mod, rel_root, tdir
 
 CONFIG = TERM / "config.json"
 DEFAULTS = {
     "claude_bin": "claude",
     "max_turns": 60,
-    # headless runs can't answer permission prompts. acceptEdits lets agents write notes/candidates; Bash
-    # still follows your Claude Code permission settings (.claude/settings*.json). Tune here if runs stall.
+    # headless runs can't answer permission prompts. acceptEdits lets agents write notes/candidates; which shell
+    # commands they may run, and which files stay locked, comes from agentperms.py (AGNT → Permissions).
     "agent_extra_args": ["--permission-mode", "acceptEdits"],
     "model": "",
+    # run the role itself (`claude --agent <role>`), not a session that then launches it
+    "agent_direct": True,
 }
+AGENTS = ["recon", "mapper", "scanner", "hunter", "validator", "reporter", "monitor"]
 CLASSES = sorted(p.name for p in (ROOT / "10-tools/05-vuln-classes").iterdir() if p.is_dir())
 
 
@@ -33,10 +36,45 @@ def options(target: str) -> dict:
     t = tdir(target)
     cands = sorted(rel_root(f) for f in (t / "findings/candidates").glob("*.md"))
     valid = sorted(rel_root(f) for f in (t / "findings/validated").glob("*.md"))
-    return {"agents": ["recon", "mapper", "scanner", "hunter", "validator", "reporter", "monitor"],
+    return {"agents": AGENTS,
             "cost": abc_mod().COST, "classes": CLASSES, "candidates": cands, "validated": valid,
             "hunt": [r["asset"] for r in hunt_get(target)["rows"] if r["status"].lower() in ("todo", "next", "")][:30],
-            "claude_found": bool(shutil.which(config()["claude_bin"])), "config": config()}
+            "claude_found": bool(shutil.which(config()["claude_bin"])), "config": config(), "last_run": last_run(t)}
+
+
+def last_run(t) -> dict | None:
+    """The latest agent run on this target, with the commands Claude Code refused in it (AGNT and HOME show them)."""
+    try:
+        lines = (t / "logs/terminal-jobs.jsonl").read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(j, dict) or j.get("kind") != "agent":
+            continue
+        meta = j.get("meta") if isinstance(j.get("meta"), dict) else {}
+        return {"id": j.get("id"), "label": j.get("label"), "ended": j.get("ended"), "rc": j.get("rc"),
+                "cost_usd": meta.get("cost_usd"), "refused": meta.get("refused") or []}
+    return None
+
+
+def _hunts():
+    return agentperms_mod().hunts_dir(HUNTS)
+
+
+def permissions() -> dict:
+    """AGNT → Permissions: the list agents may run without asking, each entry checked, and what's always locked."""
+    return agentperms_mod().show(_hunts())
+
+
+def permissions_put(body: dict) -> dict:
+    r = agentperms_mod().save(body, _hunts())
+    if r.get("ok") is False:
+        raise HTTPException(r.get("code", 400), r.get("error"))
+    return r
 
 
 def prompt_for(target: str, agent: str, cls: str = "", file: str = "", asset: str = "") -> str:
@@ -69,20 +107,26 @@ def _base_prompt(target: str, agent: str, cls: str = "", file: str = "", asset: 
     raise HTTPException(400, "unknown agent")
 
 
-def argv_for(prompt: str) -> list[str]:
+def argv_for(agent: str, prompt: str) -> list[str]:
     c = config()
     argv = [c["claude_bin"], "-p", prompt, "--output-format", "stream-json", "--verbose", "--max-turns", str(int(c["max_turns"]))]
     if c.get("model"):
         argv += ["--model", c["model"]]
+    if c.get("agent_direct", True) and agent in AGENTS:
+        argv += ["--agent", agent]
+    # --add-dir, the headless note, --allowedTools …, --disallowedTools … (variadic: keep another flag after them)
+    argv += agentperms_mod().flags(_hunts())
     return argv + [str(a) for a in c.get("agent_extra_args", [])]
 
 
 def launch(target: str, agent: str, cls: str, file: str, asset: str, confirm: bool, dry_run: bool) -> dict:
     prompt = prompt_for(target, agent, cls, file, asset)
-    argv = argv_for(prompt)
+    argv = argv_for(agent, prompt)
     cost = abc_mod().COST.get(agent, "?")
     if dry_run or not confirm:
-        return {"dry_run": True, "prompt": prompt, "argv": argv, "cost": cost, "cwd": str(ROOT)}
+        perms = permissions()
+        return {"dry_run": True, "prompt": prompt, "argv": argv, "cost": cost, "cwd": str(ROOT),
+                "allow": perms["allow"], "rules": perms["rules"]}
     if not shutil.which(argv[0]):
         raise HTTPException(500, f"{argv[0]} not found on PATH")
     j = jobs.start(target, "agent", f"{agent}" + (f" {cls}" if cls else ""), argv,

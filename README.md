@@ -61,7 +61,7 @@ If the window can't be built, `hunt` says why and starts the browser version.
 | F6 | HUNT | `notes/attack-surface.md` as an editable, reorderable table |
 | F7 | HITL | approvals queue: **A**pprove (conditions, expiry) / **R**eject (reason) |
 | F8 | FIND | candidates → validator → validated/rejected (+ lesson) → drafts → submitted |
-| F9 | AGNT | launch a Claude subagent: preview prompt + cost, then confirm |
+| F9 | AGNT | launch a Claude agent: preview prompt + cost, then confirm. Permissions: what agents may run headless without asking (edit, defaults), what's always locked; commands a run had refused, with Allow buttons |
 | F10 | REQ | one request through `req` (T2 methods/bodies need an approval) |
 | F11 | PAINT | sketch board: pen, eraser, 6 colors, undo (Ctrl+Z). Kept per session in the window's storage; **Save to session** writes `notes/sketches/sketch_<ts>.png` (no session: `~/Downloads/sketch_<ts>.png`) |
 | F12 | HELM | the steering wheel: `00-hitl/HELM.md` (global) and `50-targets/<t>/HELM.md` (session). Every agent reads them first. Lines under `## Approvals` (`- what \| hosts \| rate`) are standing T2 approvals until you delete them; the tab shows each one's age and why a malformed line is ignored. Saving asks first and lists new approval lines. Old versions in `.helm-history/` |
@@ -119,11 +119,28 @@ WebKit can't color text there. ↓/Enter next, ↑/Shift+Enter previous (wraps),
   Idle with four panes: ~2 % CPU with the tape paused (hover it), ~12 % while it scrolls (was ~220 %).
 
 ## Agents (AGNT)
-Runs `claude -p "<fixed prompt>" --output-format stream-json --verbose --max-turns N` from `Tools/`, so CLAUDE.md,
-AGENTS.md and `.claude/agents/` load. Cost (USD, turns) is recorded in `logs/terminal-jobs.jsonl`.
-Tune `config.json`: `max_turns`, `model`, and `agent_extra_args`. The default `--permission-mode acceptEdits` lets agents
-write files; Bash follows your Claude Code permission settings. If headless runs stall on permissions, allow the
-workspace scripts in `.claude/settings.json` (the `/fewer-permission-prompts` skill helps).
+Runs `claude -p "<fixed prompt>" --output-format stream-json --verbose --max-turns N --agent <role>` from `Tools/`, so the
+role file, CLAUDE.md and AGENTS.md load, plus the flags `../agentperms.py` builds:
+- `--add-dir ~/Desktop/Hunts`: the session folders behind the `50-targets/<t>` symlinks.
+- `--append-system-prompt`: a short note that the run is headless; don't retry or work around a refused command, list it.
+- `--allowedTools …`: what agents may run without asking. Headless runs can't answer a permission prompt, so anything else
+  is refused. The list is `agent_allow` in `config.json`, edited in AGNT → Permissions; without it, the defaults:
+  req and the guardrail scripts, `@pipelines` (every script in pipelines.conf), echo/anew/uro/jq/gau/secctx and the T1 tools
+  (subfinder, dnsx, httpx, tlsx, katana, cariddi, nuclei, aquatone, arjun, linkfinder, secretfinder, gotator). Each name
+  becomes one rule per way it's typed (`req`, `10-tools/bin/req`, the full path, `python3 <script>`…). A rule can't see
+  flags.
+- `--disallowedTools …`, fixed: human-only files stay locked even under `acceptEdits` (`00-hitl/approved|rejected`, every
+  HELM.md, program.md, scope/, findings/validated|rejected, reports/submitted, the guardrail scripts, pipelines.conf,
+  `.claude/`, CLAUDE.md, AGENTS.md, MAP.md, this `config.json`, `.secrets/`), and the API keys and req's cookie jars can't
+  be read (test accounts can). Claude Code also applies these to shell redirects and file commands (`mv`, `cp`), but not to a
+  tool's own output option (`anew <file>`, `httpx -o`): that's why interpreters, curl and file tools aren't on the list.
+
+Every refused command (the result event's `permission_denials`) lands in the job's `meta.refused`: AGNT lists them with
+**Allow** buttons, the job header, the tape and the session event say `N refused`, and HOME (`abc.py`) reminds you for a week.
+Cost (USD, turns) is recorded in `logs/terminal-jobs.jsonl`. Tune `config.json`: `max_turns`, `model`, `agent_extra_args`
+(default `--permission-mode acceptEdits`), `agent_direct` (`false` = the old way: a session that launches the subagent).
+The shell: `python3 agentperms.py show` (or `argv`), and `echo '{"allow": ["req", "httpx"]}' | python3 agentperms.py set`
+(`{"reset": true}` = back to the defaults).
 
 ## Code
 `desktop/` the window. `core/` (crate `hunt-core`) is the Rust port of `backend/app/`, one module per Python file, with
@@ -134,7 +151,8 @@ discovery, start/stop/reap, port owners from `/proc`, Burp/Caido watch), and `as
 holds the manual search, the Claude run and the conversation for the window, `--old` and the shell alike), and `data.rs`'s
 program routes (SCOP's Program form: run `../programmd.py`, which reads, checks and writes `program.md` field by field,
 replaces test accounts in `.secrets/targets/<t>.env` and keeps the "Ignore for now" list in `session.json`,
-for the window, `--old` and the shell: `programmd.py show|set <t>`). `src-tauri/` is the window (`main.rs`: IPC commands, nav guard,
+for the window, `--old` and the shell: `programmd.py show|set <t>`), and `agents.rs`'s launch and Permissions routes (run
+`../agentperms.py`: the allow list, the locks and the flags every AGNT run gets). `src-tauri/` is the window (`main.rs`: IPC commands, nav guard,
 single instance, close prompt). `bridge.py` runs `scope-check`, `req.parse_program` and `abc.py`'s cost table from the
 original Python, so those rules exist once. `hunt-api GET /api/...` (in `desktop/target/release/`) prints any read
 endpoint as JSON for scripts; it refuses writes.

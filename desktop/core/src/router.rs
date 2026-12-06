@@ -273,6 +273,7 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
             }
             ("GET", ["api", "pipelines"]) => Ok(crate::pipes::listing()),
             ("PUT", ["api", "pipelines"]) => crate::pipes::put(&body::<TextBody>(&b)?.text),
+            ("PUT", ["api", "agents", "permissions"]) => agents::permissions_put(&body::<Value>(&b)?),
             ("POST", ["api", "intel"]) => crate::pipes::intel(&body::<IntelBody>(&b)?.q),
             ("GET", ["api", "ask"]) => crate::ask::state(),
             ("GET", ["api", "ask", "info"]) => crate::ask::info(),
@@ -317,6 +318,7 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
                 hitl::decide(&b.name, &b.decision, &b.conditions, b.expires_h, &b.reason)
             }
             ("GET", ["api", "sessions", t, "agents"]) => agents::options(t),
+            ("GET", ["api", "agents", "permissions"]) => agents::permissions(),
             // Starlette: an unmatched GET falls through to the page route (404); any other method is a 405
             ("GET", _) => err(404, "Not Found"),
             _ => err(405, "Method Not Allowed"),

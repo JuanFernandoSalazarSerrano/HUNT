@@ -215,6 +215,29 @@ fn fmt_event(e: &Map<String, Value>, meta: &mut Map<String, Value>) -> Option<Ve
                 out.push(String::new());
                 out.extend(splitlines(&py_str(g("result"))).into_iter().map(String::from));
             }
+            if let Some(Value::Array(d)) = e.get("permission_denials") {
+                out.extend(refusals(d, meta));
+            }
+        }
+        Some("user") => {
+            let items = match g("message").get("content") {
+                Some(Value::Array(a)) => a.as_slice(),
+                _ => &[],
+            };
+            for c in items {
+                let Value::Object(c) = c else { continue };
+                if c.get("type").and_then(Value::as_str) != Some("tool_result") || c.get("is_error") != Some(&Value::Bool(true)) {
+                    continue;
+                }
+                let text = match c.get("content") {
+                    Some(Value::String(t)) => t.clone(),
+                    Some(Value::Array(a)) => a.iter().filter_map(|x| x.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join(" "),
+                    _ => String::new(),
+                };
+                if is_refusal(&text) {
+                    out.push("  ✗ refused: Claude Code wanted your permission, and a headless run can't ask".into());
+                }
+            }
         }
         Some("system") if g("subtype").as_str() == Some("init") => {
             let sid = py_str(util::or(e.get("session_id"), &json!("")));
@@ -224,6 +247,50 @@ fn fmt_event(e: &Map<String, Value>, meta: &mut Map<String, Value>) -> Option<Ve
         _ => {}
     }
     Some(out)
+}
+
+/// Claude Code's words when a permission rule (or the lack of one) stopped a tool call.
+pub fn is_refusal(text: &str) -> bool {
+    ["requires approval", "require approval", "has been denied", "denied by your permission settings", "requested permissions"]
+        .iter()
+        .any(|k| text.contains(k))
+}
+
+/// The result event's permission_denials → meta.refused (deduplicated, capped) + the lines that say so.
+fn refusals(d: &[Value], meta: &mut Map<String, Value>) -> Vec<String> {
+    let mut list: Vec<Value> = meta.get("refused").and_then(Value::as_array).cloned().unwrap_or_default();
+    for x in d {
+        let id = x.get("tool_use_id").map(py_str).unwrap_or_default();
+        if !id.is_empty() && list.iter().any(|y| y.get("id").map(py_str) == Some(id.clone())) {
+            continue;
+        }
+        if list.len() >= 50 {
+            break;
+        }
+        let inp = x.get("tool_input");
+        let what = ["command", "file_path", "path", "url", "pattern"]
+            .iter()
+            .find_map(|k| inp.and_then(|i| i.get(*k)).filter(|v| truthy(v)).map(py_str))
+            .unwrap_or_default();
+        list.push(json!({"id": id, "tool": x.get("tool_name").map(py_str).unwrap_or_default(), "what": util::take_chars(&what, 300)}));
+    }
+    if list.is_empty() {
+        return vec![];
+    }
+    let n = list.len();
+    let mut out = vec![String::new(), format!(
+        "■ {n} {} refused: a headless run can't ask you, so the result is incomplete, not \"nothing found\".",
+        if n == 1 { "command was" } else { "commands were" }
+    )];
+    for x in list.iter().take(12) {
+        out.push(format!("  ✗ {}: {}", py_str(&x["tool"]), py_str(&x["what"])));
+    }
+    if n > 12 {
+        out.push(format!("  … and {} more (AGNT lists them all)", n - 12));
+    }
+    out.push("  Allow what's safe in AGNT → Permissions, then run the agent again.".into());
+    meta.insert("refused".into(), Value::Array(list));
+    out
 }
 
 fn meaning(rc: i64) -> &'static str {
@@ -316,7 +383,9 @@ async fn run(job: Arc<Job>) {
     let slug: String = util::take_chars(&crate::re!(r"[^a-z0-9-]").replace_all(&job.label.to_lowercase(), "-"), 40);
     let _ = fs::write(t.join(format!("logs/terminal-job_{}_{slug}.log", util::local_fmt(job.started, "%Y%m%d-%H%M%S"))), all);
     let cost = util::num(job.st().meta.get("cost_usd")).map(|c| format!(" (${c:.3})")).unwrap_or_default();
-    event(&job.target, &format!("{} {} finished rc={rc}{cost}", job.kind, job.label));
+    let refused = job.st().meta.get("refused").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
+    let refused = if refused > 0 { format!(" · {refused} refused") } else { String::new() };
+    event(&job.target, &format!("{} {} finished rc={rc}{cost}{refused}", job.kind, job.label));
 }
 
 type Spawned = (tokio::process::Child, tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>);
@@ -566,5 +635,35 @@ mod tests {
         assert_eq!(fmt_stream_json(s, &mut m), vec!["■ claude session abcdef12 · model m"]);
         let r2 = r#"{"type":"result","total_cost_usd":"x"}"#;
         assert_eq!(fmt_stream_json(r2, &mut m), vec!["■ result: None · turns None · $0.0000"]);
+    }
+
+    #[test]
+    fn stream_json_refusals() {
+        let mut m = Map::new();
+        // live: a refused tool call (string or list content); an ordinary tool error says nothing extra
+        let u = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true,"content":"This command requires approval"}]}}"#;
+        assert_eq!(fmt_stream_json(u, &mut m), vec!["  ✗ refused: Claude Code wanted your permission, and a headless run can't ask"]);
+        let u2 = r#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":[{"type":"text","text":"Permission to use Bash with command x has been denied."}]}]}}"#;
+        assert_eq!(fmt_stream_json(u2, &mut m).len(), 1);
+        let u3 = r#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"exit 1"},{"type":"tool_result","is_error":false,"content":"requires approval"}]}}"#;
+        assert!(fmt_stream_json(u3, &mut m).is_empty());
+        // end: permission_denials → meta.refused, deduplicated across result events, capped, counted
+        let r = r#"{"type":"result","subtype":"success","num_turns":2,"total_cost_usd":0.1,"result":"done","permission_denials":[
+            {"tool_name":"Bash","tool_use_id":"t1","tool_input":{"command":"req info acme"}},
+            {"tool_name":"Write","tool_use_id":"t2","tool_input":{"file_path":"/w/00-hitl/approved/x.md"}}]}"#;
+        let out = fmt_stream_json(&r.replace('\n', ""), &mut m);
+        assert_eq!(out[3], "");
+        assert_eq!(out[4], "■ 2 commands were refused: a headless run can't ask you, so the result is incomplete, not \"nothing found\".");
+        assert_eq!(out[5], "  ✗ Bash: req info acme");
+        assert_eq!(out[6], "  ✗ Write: /w/00-hitl/approved/x.md");
+        let again = r#"{"type":"result","permission_denials":[{"tool_name":"Bash","tool_use_id":"t1","tool_input":{"command":"req info acme"}},{"tool_name":"Bash","tool_use_id":"t3","tool_input":{"command":"curl x"}}]}"#;
+        fmt_stream_json(again, &mut m);
+        assert_eq!(m["refused"].as_array().map(Vec::len), Some(3));
+        let many: Vec<Value> = (0..80).map(|i| json!({"tool_name":"Bash","tool_use_id":format!("m{i}"),"tool_input":{"command":"x".repeat(400)}})).collect();
+        let out = fmt_stream_json(&json!({"type":"result","permission_denials":many}).to_string(), &mut m);
+        assert_eq!(m["refused"].as_array().map(Vec::len), Some(50));
+        assert_eq!(m["refused"][49]["what"].as_str().map(|s| s.chars().count()), Some(300));
+        assert!(out.iter().any(|l| l == "  … and 38 more (AGNT lists them all)"));
+        assert!(!fmt_stream_json(r#"{"type":"result","permission_denials":[]}"#, &mut Map::new()).iter().any(|l| l.contains("refused")));
     }
 }

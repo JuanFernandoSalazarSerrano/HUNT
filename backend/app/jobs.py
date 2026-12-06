@@ -120,8 +120,56 @@ def _fmt_event(e: dict, job: Job) -> list[str]:
         out.append(f"■ result: {e.get('subtype')} · turns {e.get('num_turns')} · ${cost or 0:.4f}")
         if e.get("result"):
             out += ["", *str(e["result"]).splitlines()]
+        if isinstance(e.get("permission_denials"), list):
+            out += _refusals(e["permission_denials"], job)
+    elif t == "user":
+        content = (e.get("message") or {}).get("content")
+        for c in content if isinstance(content, list) else []:
+            if not isinstance(c, dict) or c.get("type") != "tool_result" or c.get("is_error") is not True:
+                continue
+            txt = c.get("content")
+            if isinstance(txt, list):
+                txt = " ".join(x.get("text", "") for x in txt if isinstance(x, dict) and isinstance(x.get("text"), str))
+            if is_refusal(txt if isinstance(txt, str) else ""):
+                out.append("  ✗ refused: Claude Code wanted your permission, and a headless run can't ask")
     elif t == "system" and e.get("subtype") == "init":
         out.append(f"■ claude session {str(e.get('session_id') or '')[:8]} · model {e.get('model', '?')}")
+    return out
+
+
+REFUSED = ("requires approval", "require approval", "has been denied", "denied by your permission settings",
+           "requested permissions")
+
+
+def is_refusal(text: str) -> bool:
+    """Claude Code's words when a permission rule (or the lack of one) stopped a tool call."""
+    return any(k in text for k in REFUSED)
+
+
+def _refusals(d: list, job: Job) -> list[str]:
+    """The result event's permission_denials → meta.refused (deduplicated, capped) + the lines that say so."""
+    lst = list(job.meta.get("refused") or [])
+    for x in d:
+        if not isinstance(x, dict):
+            continue
+        tid = str(x.get("tool_use_id") or "")
+        if tid and any(y.get("id") == tid for y in lst):
+            continue
+        if len(lst) >= 50:
+            break
+        inp = x.get("tool_input") if isinstance(x.get("tool_input"), dict) else {}
+        what = next((str(inp[k]) for k in ("command", "file_path", "path", "url", "pattern") if inp.get(k)), "")
+        lst.append({"id": tid, "tool": str(x.get("tool_name") or ""), "what": what[:300]})
+    if not lst:
+        return []
+    n = len(lst)
+    out = ["", f"■ {n} {'command was' if n == 1 else 'commands were'} refused: a headless run can't ask you, "
+               "so the result is incomplete, not \"nothing found\"."]
+    out += [f"  ✗ {x['tool']}: {x['what']}" for x in lst[:12]]
+    if n > 12:
+        out.append(f"  … and {n - 12} more (AGNT lists them all)")
+    out.append("  Allow what's safe in AGNT → Permissions, then run the agent again.")
+    job.meta["refused"] = lst
     return out
 
 
@@ -169,8 +217,10 @@ async def _run(job: Job) -> None:
             f.write("\n".join(l for _, l in job.lines) + "\n")
     except OSError:
         pass
+    refused = len(job.meta.get("refused") or [])
     event(job.target, f"{job.kind} {job.label} finished rc={job.rc}"
-          + (f" (${job.meta['cost_usd']:.3f})" if isinstance(job.meta.get("cost_usd"), (int, float)) else ""))
+          + (f" (${job.meta['cost_usd']:.3f})" if isinstance(job.meta.get("cost_usd"), (int, float)) else "")
+          + (f" · {refused} refused" if refused else ""))
 
 
 def start(target: str, kind: str, label: str, argv: list[str], env: dict | None = None, meta: dict | None = None) -> Job:

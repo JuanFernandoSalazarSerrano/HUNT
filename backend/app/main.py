@@ -482,6 +482,16 @@ async def agent_launch(t: str, b: AgentBody):
     return agents.launch(t, b.agent, b.cls, b.file, b.asset, b.confirm, b.dry_run)
 
 
+@app.get("/api/agents/permissions")
+def agent_perms():
+    return agents.permissions()
+
+
+@app.put("/api/agents/permissions")
+def agent_perms_put(body: dict):
+    return agents.permissions_put(body)
+
+
 # ---------------- req (single request) ----------------
 class ReqBody(BaseModel):
     url: str

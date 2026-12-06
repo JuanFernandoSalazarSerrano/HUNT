@@ -121,10 +121,12 @@ def tape(limit: int = 40) -> list[dict]:
         for j in json_lines(d / "logs/terminal-jobs.jsonl", 200_000)[-8:]:
             ok = j.get("rc") == 0
             cost = (j.get("meta") or {}).get("cost_usd")
+            refused = len((j.get("meta") or {}).get("refused") or [])     # an agent run that hit refusals is incomplete
             ts = j.get("ended") or j.get("started") or 0
-            ev.append({"ts": ts if isinstance(ts, (int, float)) else 0, "t": t, "kind": "done" if ok else "fail",
+            ev.append({"ts": ts if isinstance(ts, (int, float)) else 0, "t": t, "kind": "done" if ok and not refused else "fail",
                        "text": f"{j.get('label')} {'finished' if ok else 'failed rc=' + str(j.get('rc'))}"
-                               + (f" ${cost:.2f}" if isinstance(cost, (int, float)) and cost else "")})
+                               + (f" ${cost:.2f}" if isinstance(cost, (int, float)) and cost else "")
+                               + (f" · {refused} refused" if refused else "")})
         for f in (d / "findings/candidates").glob("*.md"):
             if not re.search(r"^- Verdict:\s*(REFUTED|INCONCLUSIVE|SURVIVED)\s*$", read_text(f, 200_000), re.M):
                 ev.append({"ts": f.stat().st_mtime, "t": t, "kind": "cand", "text": f"candidate needs a validator: {f.stem}"})

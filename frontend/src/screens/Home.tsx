@@ -8,6 +8,7 @@ const PIPE_RE = /FREE: (?:30-automation\/pipelines\/)?([a-z-]+)\.sh (\S+)(?: && 
 
 /** abc.py writes suggestions for a terminal; turn them into plain sentences + one action each. */
 function Move({ s, me, run, go }: { s: string; me: any; run: (p: string, f?: string[]) => void; go: (c: string) => void }) {
+  const { setAgentPreset } = useHunt();
   const PIPE_LABEL = pipeLabels(usePipes().data);
   const m = s.match(PIPE_RE);
   const agent = s.match(/^"run (\w+) on ([^"]+)"/);
@@ -34,11 +35,11 @@ function Move({ s, me, run, go }: { s: string; me: any; run: (p: string, f?: str
   if (s.startsWith("👤")) {
     const txt = s.replace(/^👤\s*(you:\s*)?/, "");
     const f = fixFor(txt);                       // program.md or scope: SCOP opens on the exact field or file
-    const to = f ? null : txt.includes("00-hitl") ? "HITL" : txt.includes("hunt list") ? "HUNT" : null;
+    const to = f ? null : txt.includes("00-hitl") ? "HITL" : txt.includes("AGNT") ? "AGNT" : txt.includes("hunt list") ? "HUNT" : null;
     return (
       <div className="row">
         {f && <FixButton f={f} />}
-        {to && <button className="btn" onClick={() => go(to)}>Open {to}</button>}
+        {to && <button className="btn" onClick={() => { if (to === "AGNT") setAgentPreset({ perms: true }); go(to); }}>{to === "AGNT" ? "Fix in AGNT" : `Open ${to}`}</button>}
         <span className="yellow">{txt[0].toUpperCase() + txt.slice(1)}</span>
       </div>
     );

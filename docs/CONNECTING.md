@@ -58,7 +58,8 @@ Missing pieces don't stop the window from opening; the screen that needs them sh
 | `10-tools/bin/req` | sends REQ's request, with the program's rate, headers and approvals | REQ |
 | `10-tools/06-proxy/**/proxy.json`, `10-tools/07-oob-callbacks/**/proxy.json` | the helper proxies and the OOB listener HUNT may start | PRXY |
 | `10-tools/05-vuln-classes/<class>/` | the bug classes offered for a hunter run | AGNT |
-| `.claude/agents/`, `CLAUDE.md`, `AGENTS.md` | AGNT runs `claude -p` in the workspace root, so Claude Code loads them | AGNT |
+| `.claude/agents/`, `CLAUDE.md`, `AGENTS.md` | AGNT runs `claude -p --agent <role>` in the workspace root, so Claude Code loads them | AGNT |
+| `80-terminal/agentperms.py` | the flags every AGNT run gets: `--add-dir` (the Hunts folder), the headless note, `--allowedTools` from `config.json` → `agent_allow` (or the defaults), the fixed `--disallowedTools` locks; `show`/`set` behind AGNT → Permissions (`GET`/`PUT /api/agents/permissions`, old versions in `80-terminal/.config-history/`) | AGNT |
 | `40-agents/validator-ledger.csv` | records your outcome when you move a finding | FIND |
 | `60-knowledge/lessons-learned/` | receives the lesson you type when rejecting a finding | FIND |
 | `.secrets/targets/<t>.env` | the wizard writes test accounts there (chmod 600), and SCOP replaces or removes them (only the `ACCOUNT_<A|B>_*` lines of the account changed). Only whether each is set is read back; the values are never shown | NEW wizard, SCOP |
@@ -123,7 +124,8 @@ Environment variables:
 | `HUNT_PORT` | `7777` | the port of `hunt --old` |
 
 `config.json`: `claude_bin` (the `claude` command), `max_turns`, `model` (empty = Claude Code's default),
-`agent_extra_args` (default `--permission-mode acceptEdits`), `watch_apps` (apps PRXY only watches, such as Burp
+`agent_extra_args` (default `--permission-mode acceptEdits`), `agent_allow` (what AGNT agents may run without asking; edit it
+in AGNT → Permissions; missing = the defaults), `agent_direct` (default `true`: `claude --agent <role>`), `watch_apps` (apps PRXY only watches, such as Burp
 and Caido: a process name pattern and a port), and for ASK `ask_model` (empty = Claude Code's default), `ask_effort`
 (default `low`) and `ask_history_turns` (earlier questions and answers sent along, default 6).
 

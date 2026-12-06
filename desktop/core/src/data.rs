@@ -340,7 +340,12 @@ pub fn scope_put(name: &str, which: &str, text: &str) -> R<Value> {
 // 80-terminal/programmd.py reads, checks and writes the fields, shared with `hunt --old` and the shell.
 
 fn programmd(args: &[&str], stdin: Option<&str>) -> R<Value> {
-    let script = p().term.join("programmd.py");
+    term_py("programmd.py", args, stdin)
+}
+
+/// Run one of 80-terminal's shared Python helpers (programmd.py, agentperms.py): JSON out, {ok:false} = an error.
+pub fn term_py(name: &str, args: &[&str], stdin: Option<&str>) -> R<Value> {
+    let script = p().term.join(name);
     let mut argv = vec!["/usr/bin/python3".to_string(), "-I".into(), script.to_string_lossy().into_owned()];
     argv.extend(args.iter().map(|a| a.to_string()));
     let (rc, out, er) = util::run_cmd(&argv, &p().root, stdin, 60).or500()?;
@@ -350,7 +355,7 @@ fn programmd(args: &[&str], stdin: Option<&str>) -> R<Value> {
             let tail: Vec<&str> = er.lines().rev().take(3).collect();
             let why = tail.into_iter().rev().collect::<Vec<_>>().join(" ");
             let code = rc.map(|c| c.to_string()).unwrap_or_else(|| "timeout".into());
-            return err(500, format!("programmd.py failed (exit {code}): {why}"));
+            return err(500, format!("{name} failed (exit {code}): {why}"));
         }
     };
     if v.get("ok") == Some(&Value::Bool(false)) {

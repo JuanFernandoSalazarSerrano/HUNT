@@ -498,3 +498,71 @@ async fn program() {
     }
     std::fs::write(&f, orig).unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn agnt() {
+    // AGNT runs headless: the launch carries the allow list, the locks and the Hunts folder; refusals are recorded
+    let r = root();
+    let cfg = r.join("80-terminal/config.json");
+    let saved = std::fs::read_to_string(&cfg).unwrap();
+    let p = ok("GET", "/api/agents/permissions", Value::Null).await;
+    assert_eq!(p["custom"], false, "{p}");
+    assert!(p["allow"].as_array().unwrap().iter().any(|x| x == "req") && p["allow"].as_array().unwrap().iter().any(|x| x == "@pipelines"));
+    assert!(p["locked"].as_array().unwrap().iter().any(|x| x == "00-hitl/approved/**"));
+
+    let d = ok("POST", "/api/sessions/acme/agents", json!({"agent": "recon", "dry_run": true})).await;
+    let argv: Vec<String> = d["argv"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+    let pos = |a: &str| argv.iter().position(|x| x == a).unwrap_or_else(|| panic!("{a} missing in {argv:?}"));
+    assert_eq!(argv[pos("--agent") + 1], "recon");
+    assert_eq!(argv[pos("--add-dir") + 1], std::env::var("HUNTS_DIR").unwrap());
+    assert!(argv[pos("--append-system-prompt") + 1].contains("headless"));
+    let (a, dn) = (pos("--allowedTools"), pos("--disallowedTools"));
+    let allow = &argv[a + 1..dn];
+    for want in ["Bash(req *)", "Bash(10-tools/bin/req *)", "Bash(python3 30-automation/scripts/scope-check.py *)", "Bash(echo *)"] {
+        assert!(allow.iter().any(|x| x == want), "{want} not allowed: {allow:?}");
+    }
+    assert!(!allow.iter().any(|x| x.starts_with("Bash(curl")), "curl must not be allowed");
+    assert!(argv[dn + 1..].iter().any(|x| x == &format!("Edit(/{}/00-hitl/approved/**)", r.display())), "approved/ must be locked");
+    assert_eq!(&argv[argv.len() - 2..], ["--permission-mode", "acceptEdits"], "a flag must follow the variadic lists");
+    assert_eq!(d["allow"], p["allow"]);
+
+    refused("PUT", "/api/agents/permissions", json!({"allow": ["req", "rm -rf /"]}), 400, "no spaces, quotes").await;
+    refused("PUT", "/api/agents/permissions", json!({"allow": ["x$(id)"]}), 400, "shell signs").await;
+    refused("PUT", "/api/agents/permissions", json!({"allow": ["10-tools/../x"]}), 400, "no ..").await;
+    refused("PUT", "/api/agents/permissions", json!({"allow": "req"}), 400, "send").await;
+    assert_eq!(std::fs::read_to_string(&cfg).unwrap(), saved, "a refused save changes nothing");
+    let s = ok("PUT", "/api/agents/permissions", json!({"allow": ["req", "# a note", "30-automation/scripts/scope-check.py", "req", ""]})).await;
+    assert_eq!((s["custom"].clone(), s["allow"].clone()), (json!(true), json!(["req", "30-automation/scripts/scope-check.py"])));
+    let c: Value = serde_json::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
+    assert!(c["claude_bin"].is_string() && c["agent_allow"].is_array(), "other keys kept: {c}");
+    assert!(std::fs::read_dir(r.join("80-terminal/.config-history")).unwrap().count() >= 1, "the old config is kept");
+    let d = ok("POST", "/api/sessions/acme/agents", json!({"agent": "recon", "dry_run": true})).await;
+    let argv: Vec<String> = d["argv"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+    assert!(argv.iter().any(|x| x == "Bash(python3 30-automation/scripts/scope-check.py *)") && !argv.iter().any(|x| x == "Bash(httpx *)"));
+    let s = ok("PUT", "/api/agents/permissions", json!({"reset": true})).await;
+    assert_eq!(s["custom"], false);
+
+    // a real launch (the fake claude refuses two commands and a locked file): the job, the event and AGNT's last run say so
+    let j = ok("POST", "/api/sessions/acme/agents", json!({"agent": "monitor", "confirm": true})).await;
+    let id = j["job"]["id"].as_str().unwrap().to_string();
+    let t0 = std::time::Instant::now();
+    let done = loop {
+        let l = ok("GET", "/api/jobs?target=acme", Value::Null).await;
+        let x = l.as_array().unwrap().iter().find(|x| x["id"] == id.as_str()).cloned().unwrap();
+        if x["running"] == false {
+            break x;
+        }
+        assert!(t0.elapsed().as_secs() < 20, "the fake agent never ended");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert_eq!(done["rc"], 0, "{done}");
+    assert_eq!(done["meta"]["refused"].as_array().map(Vec::len), Some(3), "{done}");
+    let o = ok("GET", "/api/sessions/acme/agents", Value::Null).await;
+    assert_eq!(o["last_run"]["id"], id.as_str());
+    assert_eq!(o["last_run"]["refused"][2]["what"], "/x/00-hitl/approved/forged.md");
+    let m: Value = serde_json::from_str(&std::fs::read_to_string(r.join("50-targets/acme/session.json")).unwrap()).unwrap();
+    assert!(m["events"].as_array().unwrap().iter().any(|e| e["text"].as_str().unwrap_or("").starts_with("agent monitor finished rc=0") && e["text"].as_str().unwrap().ends_with(" · 3 refused")), "{m}");
+    assert_eq!(std::fs::read_to_string(&cfg).unwrap(), saved, "reset gives back the same file");
+    println!("AGNT ok");
+}

@@ -42,6 +42,10 @@ def programmd_mod():  # not cached: picks up edits (80-terminal/programmd.py: pr
     return _load("programmd_mod", TERM / "programmd.py")
 
 
+def agentperms_mod():  # not cached: picks up edits (80-terminal/agentperms.py: what AGNT agents may run, what's locked)
+    return _load("agentperms_mod", TERM / "agentperms.py")
+
+
 def abc_mod():  # not cached: cheap, and picks up edits
     return _load("abc_mod", ROOT / "30-automation/scripts/abc.py")
 
