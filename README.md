@@ -136,6 +136,14 @@ role file, CLAUDE.md and AGENTS.md load, plus the flags `../agentperms.py` build
   be read (test accounts can). Claude Code also applies these to shell redirects and file commands (`mv`, `cp`), but not to a
   tool's own output option (`anew <file>`, `httpx -o`): that's why interpreters, curl and file tools aren't on the list.
 
+- `--mcp-config` + `--permission-prompt-tool mcp__hunt__approve`: `../permbridge.py` (stdio MCP, no dependencies) answers
+  every permission the rules don't settle. A plain line whose programs are all on the live list passes; anything else is
+  written to `.run/asks/<id>.json` (locked for agents: read and write) and waits for the human's answer from AGNT
+  (`GET /api/agents/asks`, `POST /api/agents/asks/<id>` with `{decision: once|always|deny, message}`; "always" adds the
+  programs to `agent_allow`; every answer is a session event). `perm_wait` (seconds, default 900) caps the wait; STOP
+  refuses. Jobs get `HUNT_JOB`/`HUNT_TARGET` so the question names its agent. Loops, `$(…)`, `$VAR`, heredocs, `cd` and
+  `VAR=value` prefixes always ask: Claude Code can't check them ahead.
+
 Every refused command (the result event's `permission_denials`) lands in the job's `meta.refused`: AGNT lists them with
 **Allow** buttons, the job header, the tape and the session event say `N refused`, and HOME (`abc.py`) reminds you for a week.
 The hunter's class is a class folder, `auto` (it picks the most logical class itself and says why) or `custom` (the

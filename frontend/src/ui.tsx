@@ -73,6 +73,14 @@ export function useGlobal() {
   return useQuery({ queryKey: ["state"], queryFn: () => api("/api/state"), refetchInterval: 10000 });
 }
 
+/** Permission questions agents are waiting on (permbridge.py). Polled every second while an agent runs. */
+export function useAsks(): any[] {
+  const g = useGlobal();
+  const on = (g.data?.running || []).some((j: any) => j.kind === "agent");
+  const q = useQuery({ queryKey: ["asks"], queryFn: () => api("/api/agents/asks"), refetchInterval: on ? 1000 : false, enabled: on });
+  return on ? q.data?.asks || [] : [];
+}
+
 export function useT<T = any>(t: string | null, sub: string, path: string, extra: unknown[] = []) {
   return useQuery<T>({ queryKey: ["t", t, sub, ...extra], queryFn: () => api<T>(path), enabled: !!t });
 }

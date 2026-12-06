@@ -7,7 +7,7 @@ import unicodedata
 
 from fastapi import HTTPException
 
-from . import jobs
+from . import jobs, sessions
 from .data import hunt_get
 from .paths import HUNTS, ROOT, TERM, abc_mod, agentperms_mod, rel_root, tdir
 
@@ -77,6 +77,31 @@ def permissions_put(body: dict) -> dict:
     r = agentperms_mod().save(body, _hunts())
     if r.get("ok") is False:
         raise HTTPException(r.get("code", 400), r.get("error"))
+    return r
+
+
+def asks() -> dict:
+    """What agents are waiting on right now (permbridge.py's questions), with the job's label when HUNT knows it."""
+    out = agentperms_mod().asks()
+    byid = {j["id"]: j for j in jobs.listing()}
+    for q in out:
+        if (j := byid.get(q.get("job") or "")):
+            q["label"] = j["label"]
+            q["target"] = q.get("target") or j["target"]
+    return {"ok": True, "asks": out}
+
+
+def answer(rid: str, body: dict) -> dict:
+    """The human's answer to one ask (once | always | deny, + a note for the agent). Recorded in the session's events."""
+    r = agentperms_mod().answer({**(body or {}), "id": rid}, _hunts())
+    if r.get("ok") is False:
+        raise HTTPException(r.get("code", 400), r.get("error"))
+    if r.get("target"):
+        try:
+            tdir(r["target"])
+            sessions.event(r["target"], r["event"])
+        except HTTPException:
+            pass
     return r
 
 

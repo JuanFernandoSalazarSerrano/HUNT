@@ -132,7 +132,7 @@ def _fmt_event(e: dict, job: Job) -> list[str]:
             if isinstance(txt, list):
                 txt = " ".join(x.get("text", "") for x in txt if isinstance(x, dict) and isinstance(x.get("text"), str))
             if is_refusal(txt if isinstance(txt, str) else ""):
-                out.append("  ✗ refused: Claude Code wanted your permission, and a headless run can't ask")
+                out.append("  ✗ refused: you said no, nobody answered in time, or a locked file")
     elif t == "system" and e.get("subtype") == "init":
         out.append(f"■ claude session {str(e.get('session_id') or '')[:8]} · model {e.get('model', '?')}")
     return out
@@ -164,7 +164,7 @@ def _refusals(d: list, job: Job) -> list[str]:
     if not lst:
         return []
     n = len(lst)
-    out = ["", f"■ {n} {'command was' if n == 1 else 'commands were'} refused: a headless run can't ask you, "
+    out = ["", f"■ {n} {'command was' if n == 1 else 'commands were'} refused (you said no, nobody answered in time, or a locked file), "
                "so the result is incomplete, not \"nothing found\"."]
     out += [f"  ✗ {x['tool']}: {x['what']}" for x in lst[:12]]
     if n > 12:
@@ -180,6 +180,8 @@ async def _run(job: Job) -> None:
     if job.kind == "agent":   # a nested Claude Code env (terminal started from inside Claude Code) confuses `claude -p`
         for k in [k for k in env if k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_")]:
             env.pop(k)
+        # permbridge.py (the live permission asks) tells HUNT which job is asking; the MCP call waits for the human
+        env.update({"HUNT_JOB": job.id, "HUNT_TARGET": job.target, "MCP_TOOL_TIMEOUT": "3700000"})
     tail = None
     try:
         job.proc = await asyncio.create_subprocess_exec(

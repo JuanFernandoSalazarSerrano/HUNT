@@ -10,6 +10,12 @@ acceptEdits can't be used to write into 00-hitl/approved/, a HELM.md, program.md
     agentperms.py show [--hunts DIR]          JSON: the list, each entry checked, the locked paths, rule counts
     agentperms.py argv [--hunts DIR]          JSON: {"args": [...]}, the flags AGNT adds to every `claude -p`
     agentperms.py set  [--hunts DIR] < JSON   {"allow": [...]} or {"reset": true}: save to config.json, keep history
+    agentperms.py asks                        JSON: the permission requests agents are waiting on (permbridge.py)
+    agentperms.py answer < JSON               {"id", "decision": once|always|deny, "message"}: answer one
+
+Live asks: every run also gets permbridge.py as Claude Code's --permission-prompt-tool. Whatever the rules don't
+already allow (and the locks don't refuse) comes to the human in AGNT while the agent waits; the answer goes straight
+back. "always" adds the line's programs to the list, so the rest of the run (and every later run) skips the question.
 
 One implementation for both backends (HUNT's window and `hunt --old`), like programmd.py.
 Limits, said plainly: a rule matches the start of a command, so it can't see flags (an allowed `nuclei` may run any
@@ -22,6 +28,7 @@ import importlib.util
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 import time
@@ -32,6 +39,8 @@ ROOT = HERE.parent                                # the workspace (Tools/)
 CONFIG = HERE / "config.json"
 HISTORY = HERE / ".config-history"
 KEY = "agent_allow"
+ASKS = HERE / ".run" / "asks"                       # permbridge.py's questions and HUNT's answers (locked for agents)
+PERM_WAIT = 900                                     # seconds an agent waits for an answer (config.json perm_wait)
 
 # The default list (you chose "guardrailed + T1 tools"). Order = how AGNT shows it.
 DEFAULT_ALLOW = [
@@ -53,6 +62,9 @@ DEFAULT_ALLOW = [
 # Allowed if you insist, after a warning: each one lets an agent do far more than its name suggests.
 # shell builtins that run whatever follows them: never an entry. `command <name>` is added for every name on the list.
 WRAPPERS = {"command", "builtin", "exec", "eval", "source"}
+# shell keywords: never a program, so never an entry (the old Allow buttons offered them from loops)
+KEYWORDS = {"for", "while", "until", "do", "done", "if", "then", "else", "elif", "fi", "case", "esac", "select",
+            "function", "in"}
 
 RISKY = {
     **dict.fromkeys(["bash", "sh", "zsh", "dash", "fish", "python", "python3", "perl", "ruby", "node", "php", "lua",
@@ -84,6 +96,7 @@ LOCK_ROOT = [
     ".claude/**", "CLAUDE.md", "AGENTS.md", "MAP.md",
     "80-terminal/config.json", "80-terminal/.config-history/**",
     ".secrets/**",
+    "80-terminal/.run/asks/**",
 ]
 # The same session files seen through ~/Desktop/Hunts (50-targets/<t> is a symlink into it).
 LOCK_HUNTS = ["*/HELM.md", "*/.helm-history/**", "*/program.md", "*/scope/**", "*/session.json",
@@ -92,18 +105,18 @@ LOCK_HUNTS = ["*/HELM.md", "*/.helm-history/**", "*/program.md", "*/scope/**", "
 # (.secrets/targets/<t>.env) stay readable: hunters and the validator use accounts A and B (their role files).
 # `.secrets/*` would lock the targets/ folder too (a pattern that matches a folder covers everything in it), so the
 # top-level pattern only matches names with a dot.
-NOREAD_ROOT = [".secrets/*.*", ".secrets/targets/*.json"]
+NOREAD_ROOT = [".secrets/*.*", ".secrets/targets/*.json", "80-terminal/.run/asks/**"]
 
 NOTE = (
-    "You were started headless from the HUNT terminal's AGNT screen: no one can answer a permission prompt. "
-    "Shell commands outside HUNT's allowed list (AGNT > Permissions) are refused without asking, and the human-only "
-    "files are locked (00-hitl/approved and rejected, every HELM.md, program.md, scope/, findings/validated, "
+    "You were started from the HUNT terminal's AGNT screen. A command or tool that isn't on HUNT's list (AGNT > "
+    "Permissions) goes to the human, who sees it live and answers yes or no while you wait: use the tools you need. "
+    "The human-only files are always locked, whatever the answer (00-hitl/approved and rejected, every HELM.md, program.md, scope/, findings/validated, "
     "config files, .claude/, the API keys). Run tools from the workspace root, the way the role files write them "
     "(`req ...`, `python3 30-automation/scripts/scope-check.py ...`); to search or read files, the Grep and Read tools "
-    "need no permission. Never cd: use paths from the workspace root (50-targets/<t>/...), because a relative path after "
-    "a cd is refused while files are locked. REQ_AGENT is already set for you: never put VAR=value in front "
-    "of a command, and keep patterns free of quote tricks like '\"'\"', because Claude Code refuses both whatever the "
-    "list says. If a command or file is refused, don't retry it "
+    "need no permission. Plain commands from the workspace root pass without a question; loops, $(...), $VARIABLES, "
+    "heredocs, a cd or a VAR=value prefix always reach the human, so keep them for when you need them (for many URLs, "
+    "`req <target> -l <file>`). REQ_AGENT is already set for you. If the human says no, or doesn't answer in time, "
+    "don't retry it "
     "and don't work around it with another tool, interpreter or file trick: finish what you can, then list every "
     "refused command under 'Refused commands' in your final answer, so the human can allow it and run you again."
 )
@@ -175,6 +188,9 @@ def check(entry: str) -> dict:
     if not NAME.match(e):
         return {"entry": e, "kind": "?", "ok": False, "found": False, "paths": [],
                 "why": "a command name: letters, digits and . _ - + only (no spaces, quotes, wildcards or shell signs)"}
+    if e in KEYWORDS:
+        return {"entry": e, "kind": "?", "ok": False, "found": False, "paths": [],
+                "why": f"`{e}` is a shell word, not a program: there's nothing to allow"}
     if e in WRAPPERS:
         return {"entry": e, "kind": "?", "ok": False, "found": False, "paths": [],
                 "why": f"`{e}` runs any other command, so it can't be on the list. Allow the program after it instead: "
@@ -255,12 +271,26 @@ def _hunts(argv: list[str]) -> Path | None:
     return hunts_dir(argv[i + 1] if 0 <= i < len(argv) - 1 else None)
 
 
+def bridge_config() -> str:
+    """--mcp-config for permbridge.py: the tool Claude Code calls when a permission would need a person."""
+    py = "/usr/bin/python3" if Path("/usr/bin/python3").exists() else (shutil.which("python3") or "python3")
+    return json.dumps({"mcpServers": {"hunt": {"command": py, "args": ["-I", str(HERE / "permbridge.py")]}}})
+
+
+def perm_wait() -> int:
+    v = read_config().get("perm_wait", PERM_WAIT)
+    n = int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else PERM_WAIT
+    return max(30, min(3600, n))
+
+
 def flags(hunts: Path | None) -> list[str]:
     allow, _ = current()
     args: list[str] = []
     if hunts:
         args += ["--add-dir", str(hunts)]
     args += ["--append-system-prompt", NOTE]
+    # variadic --mcp-config: keep another flag right after it
+    args += ["--mcp-config", bridge_config(), "--permission-prompt-tool", "mcp__hunt__approve"]
     a = allow_rules(allow)
     if a:
         args += ["--allowedTools", *a]
@@ -324,6 +354,200 @@ def save(payload: dict, hunts: Path | None) -> dict:
     return show(hunts)
 
 
+# ---------------------------------------------------------------- reading a shell line (the asks and auto-allow)
+SH_WORDS = KEYWORDS | {"!", "{", "}", "[[", "]]", "(", ")", "[", "cd", "export", "local", "read", "set", "unset", "shift",
+                       "return", "exit", "break", "continue", "true", "false", "test"}
+RUNNERS = {"command", "builtin", "nohup", "time", "nice", "ionice", "stdbuf", "timeout", "unbuffer"}
+INTERPRETERS = {"python3", "python", "bash", "sh"}
+
+
+def shell_only(cmd: str) -> str:
+    """The line with quoted text emptied and a heredoc body cut off: both are data, never commands."""
+    hd = cmd.find("<<")
+    if hd >= 0 and (nl := cmd.find("\n", hd)) >= 0:
+        cmd = cmd[:nl]
+    out, q, i = [], "", 0
+    while i < len(cmd):
+        ch = cmd[i]
+        if q:
+            if q == '"' and ch == "\\":
+                i += 2
+                continue
+            if ch == q:
+                q = ""
+                out.append(ch)
+            i += 1
+            continue
+        if ch == "\\":
+            out.append(cmd[i:i + 2])
+            i += 2
+            continue
+        if ch in "'\"":
+            q = ch
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def command_names(cmd: str) -> tuple[list[str], bool]:
+    """(the programs a line runs, as list entries; plain). plain = nothing dynamic: no $(...), $VAR, backticks,
+    eval/source, VAR=value prefix, interpreter -c, or redirect into a file. Only a plain line can be auto-allowed."""
+    c = shell_only(cmd)
+    plain = not re.search(r"\$\(|`|<\(|>\(|\$\{?[A-Za-z_]|(^|[\s;&|])(eval|source|exec)\s", c)
+    if re.search(r">(?!\s*/dev/null|&\d)", c):
+        plain = False
+    names: list[str] = []
+    for seg in re.split(r"&&|\|\||;|\||\n|\$\(|`", c):
+        toks = seg.split()
+        if toks and toks[0] in ("for", "select", "case", "function"):
+            continue                                  # a loop header: its words are data
+        for _ in range(8):
+            if not toks:
+                break
+            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[0]):
+                plain = False
+                toks = toks[1:]
+            elif toks[0] in SH_WORDS - {"cd"}:
+                toks = toks[1:]
+            elif toks[0] in RUNNERS:
+                toks = toks[1:]
+                while toks and (toks[0].startswith("-") or re.match(r"^\d+[smhd]?$", toks[0])):
+                    toks = toks[1:]
+            else:
+                break
+        if not toks or toks[0] in SH_WORDS:
+            continue
+        t = toks[0]
+        if t in INTERPRETERS:
+            if len(toks) < 2 or toks[1].startswith("-"):
+                plain = False                         # `bash -c '...'`, `python3 -c`: code HUNT can't read
+                continue
+            t = toks[1]
+        n = _name_of(t)
+        if not n:
+            plain = False
+        elif n not in names:
+            names.append(n)
+    return names, plain
+
+
+def _name_of(tok: str) -> str:
+    """A typed program as a list entry, or "" when it can't be trusted to be that program."""
+    if re.search(r"[$<>'\"*?]", tok):
+        return ""
+    t = tok
+    if t.startswith("~/"):
+        t = str(Path.home()) + t[1:]
+    if t.startswith(str(ROOT) + "/"):
+        t = t[len(str(ROOT)) + 1:]
+    if t.startswith("./"):
+        t = t[2:]
+    if t.startswith("10-tools/bin/") and NAME.match(t[13:]):
+        return t[13:]
+    if "/" not in t:
+        return t if NAME.match(t) else ""
+    if SCRIPT.match(t) and ".." not in t:
+        return t
+    base = t.rsplit("/", 1)[-1]                       # an absolute path: only where HUNT finds that program
+    return base if NAME.match(base) and t in _locations(base) else ""
+
+
+def live_names() -> set[str]:
+    allow, _ = current()
+    out: set[str] = set()
+    for e in allow:
+        c = check(e)
+        if c["ok"] and c["found"]:
+            out.update(c["paths"] if c["kind"] == "pipelines" else [c["entry"]])
+    return out
+
+
+def auto_ok(cmd: str) -> bool:
+    """A plain line whose every program is on the list right now (the list may have grown since the run started)."""
+    names, plain = command_names(cmd)
+    return plain and bool(names) and set(names) <= live_names()
+
+
+# ---------------------------------------------------------------- asks: permbridge.py writes, HUNT answers
+def _what(tool: str, inp: dict) -> str:
+    for k in ("command", "file_path", "notebook_path", "path", "url", "pattern", "query"):
+        if isinstance(inp.get(k), str) and inp[k]:
+            return inp[k][:4000]
+    return json.dumps(inp)[:4000]
+
+
+def ask_new(tool: str, inp: dict, env: dict) -> str:
+    """Write one question for the human (the bridge waits for <id>.answer.json). Returns its id."""
+    ASKS.mkdir(parents=True, exist_ok=True)
+    rid = secrets.token_hex(8)
+    names, plain = command_names(inp.get("command", "")) if tool == "Bash" else ([], False)
+    rec = {"id": rid, "pid": os.getpid(), "ppid": os.getppid(), "job": env.get("HUNT_JOB", ""),
+           "target": env.get("HUNT_TARGET", ""), "agent": env.get("REQ_AGENT", ""), "tool": tool, "what": _what(tool, inp),
+           "names": names, "plain": plain, "risky": {n: RISKY[n] for n in names if n in RISKY},
+           "missing": [n for n in names if n not in live_names()], "asked": time.time(), "wait": perm_wait()}
+    tmp = ASKS / f".{rid}.part"
+    tmp.write_text(json.dumps(rec))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, ASKS / f"{rid}.json")
+    return rid
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def asks() -> list[dict]:
+    """The questions still waiting (a bridge that died takes its question with it)."""
+    out = []
+    for f in sorted(ASKS.glob("*.json")) if ASKS.is_dir() else []:
+        if f.name.endswith(".answer.json"):
+            continue
+        try:
+            rec = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict) or not _alive(int(rec.get("pid") or 0)):
+            for x in (f, ASKS / f"{f.stem}.answer.json"):
+                x.unlink(missing_ok=True)
+            continue
+        if not (ASKS / f"{rec['id']}.answer.json").exists():
+            out.append(rec)
+    return sorted(out, key=lambda r: r.get("asked", 0))
+
+
+def answer(payload: dict, hunts: Path | None) -> dict:
+    rid = str(payload.get("id") or "")
+    decision = payload.get("decision")
+    msg = " ".join(str(payload.get("message") or "").split())[:500]
+    if not re.fullmatch(r"[0-9a-f]{16}", rid):
+        return _err("unknown question")
+    if decision not in ("once", "always", "deny"):
+        return _err("decision must be once, always or deny")
+    rec = next((r for r in asks() if r["id"] == rid), None)
+    if not rec:
+        return _err("that question isn't waiting any more (answered, timed out, or the agent ended)", 404)
+    if decision == "always":
+        if not (rec["tool"] == "Bash" and rec["plain"] and rec["names"]):
+            return _err("only Allow once fits this one: it runs code HUNT can't read ahead ($(...), $VAR, a loop variable...)")
+        allow, _ = current()
+        r = save({"allow": allow + [n for n in rec["names"] if n not in allow]}, hunts)
+        if not r.get("ok"):
+            return r
+    tmp = ASKS / f".{rid}.answer.part"
+    tmp.write_text(json.dumps({"id": rid, "decision": decision, "message": msg}))
+    os.replace(tmp, ASKS / f"{rid}.answer.json")
+    short = rec["what"] if len(rec["what"]) <= 90 else rec["what"][:89] + "…"
+    verb = {"once": "allowed once", "always": "allowed (always)", "deny": "refused"}[decision]
+    return {"ok": True, "id": rid, "target": rec.get("target", ""), "job": rec.get("job", ""), "ppid": rec.get("ppid"),
+            "event": f"{verb}: {rec.get('agent') or 'agent'} {rec['tool']} `{short}`" + (f" ({msg})" if msg else "")}
+
+
 def main(argv: list[str]) -> int:
     cmd = argv[0] if argv else "show"
     hunts = _hunts(argv)
@@ -339,7 +563,15 @@ def main(argv: list[str]) -> int:
         if not isinstance(payload, dict):
             return _out(_err("the body must be a JSON object"))
         return _out(save(payload, hunts))
-    return _out(_err(f"unknown command {cmd!r}: show, argv or set"))
+    if cmd == "asks":
+        return _out({"ok": True, "asks": asks()})
+    if cmd == "answer":
+        try:
+            payload = json.loads(sys.stdin.read() or "{}")
+        except ValueError:
+            return _out(_err("the body isn't JSON"))
+        return _out(answer(payload if isinstance(payload, dict) else {}, hunts))
+    return _out(_err(f"unknown command {cmd!r}: show, argv, set, asks or answer"))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ago, api } from "../api";
-import { Err, JobLog, NeedSession, useGlobal, useHunt, useT } from "../ui";
+import { Err, JobLog, NeedSession, useAsks, useGlobal, useHunt, useT } from "../ui";
 
 const ABOUT: Record<string, string> = {
   recon: "Asset inventory. Prefer the free recon pipelines; use this only when they fail.",
@@ -26,25 +26,49 @@ const INTERP = new Set(["python3", "python", "bash", "sh"]);
 // wrappers run the next word: suggest that program, never the wrapper (allowing `command` would allow everything)
 const WRAP = new Set(["command", "builtin", "exec", "nohup", "time", "nice", "ionice", "stdbuf", "timeout", "sudo", "env", "xargs", "watch", "unbuffer"]);
 
-/** What to add to the list so this refused shell line would run: one entry per program in it. */
-// shapes Claude Code refuses headless whatever the list says: nothing to allow, the agent has to write it plainly
+// shell words, not programs: never offered as an Allow button
+const KEYWORDS = new Set(["for", "while", "until", "do", "done", "if", "then", "else", "elif", "fi", "case", "esac", "select",
+  "function", "in", "!", "{", "}", "[[", "]]", "(", ")", "[", "cd", "export", "local", "read", "set", "unset", "shift",
+  "return", "exit", "break", "continue", "true", "false", "test"]);
+
+/** The command with quoted text emptied and any heredoc body cut off: both are data (patterns, URLs), never commands. */
+function shellOnly(cmd: string): string {
+  const hd = cmd.indexOf("<<");
+  if (hd >= 0) { const nl = cmd.indexOf("\n", hd); if (nl >= 0) cmd = cmd.slice(0, nl); }
+  let out = "", q = "";
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i];
+    if (q) {
+      if (q === '"' && ch === "\\") { i++; continue; }
+      if (ch === q) { q = ""; out += ch; }
+      continue;
+    }
+    if (ch === "\\") { out += ch + (cmd[i + 1] ?? ""); i++; continue; }
+    if (ch === "'" || ch === '"') q = ch;
+    out += ch;
+  }
+  return out;
+}
+
+// shapes Claude Code can't check ahead: they always reach the human as a question, so the list can't cover them
 function trick(cmd: string): string {
-  if (/(^|&&|;|\|\|)\s*[A-Za-z_][A-Za-z0-9_]*=\S*\s+\S/.test(cmd)) return "a VAR=value prefix is always refused headless: nothing to allow (HUNT sets REQ_AGENT itself now)";
-  if (cmd.includes(`'"'"'`)) return "a quote trick ('\"'\"') is always refused headless: nothing to allow, the agent has to write the pattern plainly";
-  if (/(^|&&|;)\s*cd\s/.test(cmd)) return "a cd before relative paths is always refused while files are locked: nothing to allow, the agent has to use paths from the workspace root";
-  return "";
+  const c = shellOnly(cmd);
+  const shape = cmd.includes(`'"'"'`) || /(^|[\s;&|(])(for|while|until|select)\s/.test(c) || /\$\(|`|<<|\$\{?[A-Za-z_]/.test(c)
+    || /(^|&&|;|\|\||\n)\s*[A-Za-z_][A-Za-z0-9_]*=[^\s;&|]*\s+[^\s;&|]/.test(c) || /(^|&&|;)\s*cd\s/.test(c);
+  return shape ? "TRICK" : "";
 }
 
 function suggest(cmd: string, p: Perms): string[] {
   const out: string[] = [];
-  for (const seg of cmd.split(/&&|\|\||;|\||\n|\$\(|`/)) {
+  for (const seg of shellOnly(cmd).split(/&&|\|\||;|\||\n|\$\(|`/)) {
     let toks = seg.trim().split(/\s+/).filter(Boolean);
+    if (["for", "select", "case", "function"].includes(toks[0])) continue;   // a loop header: its words are data
     for (let n = 0; n < 8 && toks.length; n++) {
-      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(toks[0])) toks = toks.slice(1);
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(toks[0]) || (KEYWORDS.has(toks[0]) && toks[0] !== "cd")) toks = toks.slice(1);
       else if (WRAP.has(toks[0])) { toks = toks.slice(1); while (toks.length && (toks[0].startsWith("-") || /^\d+[smhd]?$/.test(toks[0]))) toks = toks.slice(1); }
       else break;
     }
-    if (!toks.length || ["cd", "(", ")", "{", "}"].includes(toks[0])) continue;
+    if (!toks.length || KEYWORDS.has(toks[0]) || /[$<>'"]/.test(toks[0])) continue;
     let t = toks[0];
     if (INTERP.has(t) && toks[1] && !toks[1].startsWith("-")) t = toks[1];
     if (t.startsWith("~/")) t = p.home + t.slice(1);
@@ -52,7 +76,7 @@ function suggest(cmd: string, p: Perms): string[] {
     if (t.startsWith("./")) t = t.slice(2);
     let e = t.startsWith("10-tools/bin/") ? t.slice(13) : SCRIPT.test(t) && !t.includes("..") ? t : t.split("/").pop() || "";
     e = e.replace(/[)"']+$/, "");
-    if ((NAME.test(e) || SCRIPT.test(e)) && !WRAP.has(e) && !out.includes(e)) out.push(e);
+    if ((NAME.test(e) || SCRIPT.test(e)) && !WRAP.has(e) && !KEYWORDS.has(e) && !out.includes(e)) out.push(e);
   }
   return out;
 }
@@ -67,7 +91,9 @@ function shortArgv(argv: string[]): string {
       while (i + 1 < argv.length && !argv[i + 1].startsWith("--")) { i++; n++; }
       out.push(`${a} ‹${n} rules›`);
     } else if (a === "--append-system-prompt" && i + 1 < argv.length) {
-      i++; out.push(`${a} ‹headless note›`);
+      i++; out.push(`${a} ‹note for agents›`);
+    } else if (a === "--mcp-config" && i + 1 < argv.length) {
+      i++; out.push(`${a} ‹HUNT's permission bridge›`);
     } else out.push(a.includes(" ") ? JSON.stringify(a) : a);
   }
   return out.join(" ");
@@ -83,15 +109,16 @@ function PermsBox({ open, setOpen, p, save }: { open: boolean; setOpen: (b: bool
         <button className="btn sm" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Hide" : "Show"} permissions</button>
         <span className="muted">
           Agents may run <b>{p.allow.length}</b> commands without asking ({p.custom ? "your list" : "the defaults"}).
-          Everything else is refused, not asked. Human-only files are always locked.
+          Anything else comes to you as a question while the agent waits. Human-only files are always locked.
           {bad.length > 0 && <span className="yellow"> {bad.length} entr{bad.length === 1 ? "y isn't" : "ies aren't"} usable.</span>}
         </span>
       </div>
       {open && (
         <div className="col">
           <div className="muted">
-            Agents started here run headless (<code>claude -p</code>): no one can answer a permission prompt, so Claude Code refuses any
-            shell command not on this list. Each name covers every way an agent types it (<code>req …</code>, <code>10-tools/bin/req …</code>,
+            Agents started here run headless (<code>claude -p</code>). A command on this list runs straight away; anything else
+            comes to you as a question (top of AGNT, and <b>Agent asks</b> in the status bar) while the agent waits: Allow once,
+            Always allow (adds it here), or Deny with a note. Each name covers every way an agent types it (<code>req …</code>, <code>10-tools/bin/req …</code>,
             the full path, <code>python3 &lt;script&gt;</code>). A name can't see flags: an allowed <code>nuclei</code> can run any templates,
             so the tier rules still bind the agent, and every target command is in agent-actions.log. Saved in <code>80-terminal/config.json</code> → <code>agent_allow</code>.
           </div>
@@ -143,16 +170,18 @@ function RefusedNote({ refused, p, title, allow }: { refused: Refused[]; p?: Per
   const have = new Set(p?.allow || []);
   return (
     <div className="note red">
-      <b>{title}: {refused.length} {refused.length === 1 ? "command was" : "commands were"} refused.</b> A headless run can't ask you,
-      so the result is incomplete, not "nothing found". Allow what's safe, then run the agent again.
+      <b>{title}: {refused.length} {refused.length === 1 ? "command was" : "commands were"} refused</b> (you said no, nobody answered
+      in time, or a locked file), so the result is incomplete, not "nothing found". Allow what's safe, then run the agent again.
       <div className="col" style={{ marginTop: 4 }}>
         {refused.map((r, i) => {
-          const names = r.tool === "Bash" && p ? suggest(r.what, p).filter((n) => !have.has(n)) : [];
+          // a shape Claude Code always refuses (loop, prefix, quote trick, cd): an Allow button wouldn't help this line
+          const tr = r.tool === "Bash" ? trick(r.what) : "";
+          const names = r.tool === "Bash" && p && !tr ? suggest(r.what, p).filter((n) => !have.has(n)) : [];
           return (
             <div key={(r.id || "") + i} className="row" style={{ alignItems: "baseline" }}>
               <code className="refused" title={r.what}>{r.tool}: {r.what}</code>
               {r.tool !== "Bash" && <span className="muted">locked: a human-only file, or one outside the folders agents may use</span>}
-              {r.tool === "Bash" && !names.length && <span className="muted">{trick(r.what) || "already on the list (if it's refused again: a locked file, a shell trick, or a name HUNT can't find)"}</span>}
+              {r.tool === "Bash" && !names.length && <span className="muted">{(tr && "lines like this (a loop, $(…), a $VARIABLE, a VAR=value prefix, a cd, a quote trick) can't be checked ahead, so they always come to you as a question while the agent runs: nothing to add to the list") || "already on the list (if it's refused again: a locked file, a shell trick, or a name HUNT can't find)"}</span>}
               {names.map((n) => (
                 <button key={n} className={"btn sm" + (p?.risky[n] ? " danger" : "")} onClick={() => allow([n])}
                   title={p?.risky[n] ? `Careful: ${n} ${p.risky[n]}` : `Add ${n} to the list`}>Allow {n}</button>
@@ -161,6 +190,39 @@ function RefusedNote({ refused, p, title, allow }: { refused: Refused[]; p?: Per
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/** An agent waiting for a yes or no (permbridge.py). The agent sits still until one of these is pressed. */
+function Asks({ asks, answer }: { asks: any[]; answer: (q: any, decision: string, note: string) => void }) {
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  if (!asks.length) return null;
+  return (
+    <div className="col">
+      {asks.map((q) => {
+        const risky = Object.entries(q.risky || {}) as [string, string][];
+        const note = notes[q.id] || "";
+        return (
+          <div key={q.id} className="note ask">
+            <div><b>{q.label || q.agent || "An agent"}</b>{q.target ? ` on ${q.target}` : ""} wants to use <b>{q.tool}</b> and is waiting for you
+              <span className="muted"> · asked {ago(q.asked)} ago · it waits {Math.round((q.wait || 900) / 60)} min, then carries on without it</span></div>
+            <pre className="ask-what">{q.what}</pre>
+            {risky.map(([n, why]) => <div key={n} className="red">Careful: <code>{n}</code> {why}.</div>)}
+            {q.tool === "Bash" && !q.plain && <div className="muted">It runs code HUNT can't read ahead (a loop, $(…), a $VARIABLE, a redirect into a file), so only Allow once fits.</div>}
+            <div className="row">
+              <button className="btn go sm" onClick={() => answer(q, "once", note)}>Allow once</button>
+              {q.tool === "Bash" && q.plain && q.missing?.length > 0 && (
+                <button className={"btn sm" + (risky.length ? " danger" : "")} onClick={() => answer(q, "always", note)}
+                  title="Allow it now and add it to the Permissions list: this run and later ones won't ask again">Always allow {q.missing.join(", ")}</button>
+              )}
+              <button className="btn danger sm" onClick={() => answer(q, "deny", note)}>Deny</button>
+              <input className="in" style={{ flex: 1, minWidth: 260 }} placeholder="Note for the agent (optional): why not, or what to do instead" value={note} maxLength={500}
+                onChange={(e) => setNotes((x) => ({ ...x, [q.id]: e.target.value }))} />
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -179,6 +241,7 @@ export default function Agents() {
   const [job, setJob] = useState<any>(null);
   const [afters, setAfters] = useState<Record<string, any>>({});
   const [permOpen, setPermOpen] = useState(false);
+  const asks = useAsks();
   useEffect(() => {
     if (!agentPreset) return;
     if (agentPreset.agent) { setAgent(agentPreset.agent); setFile(agentPreset.file || ""); setAsset(agentPreset.asset || ""); }
@@ -220,6 +283,22 @@ export default function Agents() {
     } catch (e: any) { flash(e.message, true); return false; }
   };
   // keep the list's unusable entries (a refused name, shell signs) out, or saving it fails and the button does nothing
+  const answer = async (q: any, decision: string, note: string) => {
+    if (decision === "always" && Object.keys(q.risky || {}).length) {
+      const ok = await ask({
+        title: `Always let agents run ${Object.keys(q.risky).join(", ")}?`, ok: "Always allow", danger: true,
+        body: <div className="col">{Object.entries(q.risky).map(([n, why]: any) => <div key={n}><code>{n}</code> {why}.</div>)}
+          <div className="muted">Agents would no longer be asked for this. Allow once answers only this question.</div></div>,
+      });
+      if (!ok) return;
+    }
+    try {
+      await api(`/api/agents/asks/${q.id}`, { body: { decision, message: note } });
+      flash(decision === "deny" ? "Refused: the agent carries on without it" : decision === "always" ? `Allowed, and added to the list` : "Allowed once");
+      qc.invalidateQueries({ queryKey: ["asks"] });
+      if (decision === "always") qc.invalidateQueries({ queryKey: ["agentperms"] });
+    } catch (e: any) { flash(e.message, true); qc.invalidateQueries({ queryKey: ["asks"] }); }
+  };
   const allowNames = (names: string[]) => {
     if (!p) return;
     const bad = new Set(p.entries.filter((e) => !e.ok).map((e) => e.entry));
@@ -235,7 +314,7 @@ export default function Agents() {
         body: <div className="col">
           <div className="kv"><span>Cost</span><b className={pre.cost === "HIGH" ? "red" : ""}>{pre.cost} (Claude tokens)</b><span>Turn limit</span><span>{d?.config?.max_turns}</span></div>
           <div><span className="amber">Prompt</span><pre>{pre.prompt}</pre></div>
-          <div className="muted">Runs headless: it may run {pre.allow?.length ?? "?"} commands without asking (AGNT → Permissions). Anything else is refused, not asked, and listed when it ends.</div>
+          <div className="muted">It may run {pre.allow?.length ?? "?"} commands without asking (AGNT → Permissions). Anything else comes to you as a question while it waits; human-only files stay locked.</div>
           <div className="muted">Command: <code>{shortArgv(pre.argv)}</code><br />cwd: {pre.cwd}</div>
           {agent === "validator" && <div className="note">The validator gets only the target and the file path, never the hunter's reasoning.</div>}
           <div className="muted">Launching counts as your explicit request under CLAUDE.md. The free pipelines cost nothing.</div>
@@ -262,6 +341,7 @@ export default function Agents() {
 
   return (
     <div className="col">
+      <Asks asks={asks} answer={answer} />
       <Err e={o.error} />
       <Err e={pq.error} />
       {d && !d.claude_found && <div className="note red"><code>{d.config.claude_bin}</code> isn't on PATH for the terminal backend. Set <code>claude_bin</code> in 80-terminal/config.json.</div>}

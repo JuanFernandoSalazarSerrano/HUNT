@@ -359,3 +359,7 @@ div.f.ignored > :not(.fh):not(.hint) { opacity: .5; }
 .tag.miss { color: var(--key); }
 .tag.risky { color: #ffb3ad; border: 1px solid var(--down); }
 code.refused { max-width: 70ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+
+/* AGNT: an agent waiting for a yes or no */
+.note.ask { border-left-color: var(--amber, #ffa028); }
+.note.ask .ask-what { max-height: 12em; overflow: auto; white-space: pre-wrap; word-break: break-all; margin: 6px 0; }

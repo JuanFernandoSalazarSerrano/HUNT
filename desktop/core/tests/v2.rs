@@ -516,7 +516,10 @@ async fn agnt() {
     let pos = |a: &str| argv.iter().position(|x| x == a).unwrap_or_else(|| panic!("{a} missing in {argv:?}"));
     assert_eq!(argv[pos("--agent") + 1], "recon");
     assert_eq!(argv[pos("--add-dir") + 1], std::env::var("HUNTS_DIR").unwrap());
-    assert!(argv[pos("--append-system-prompt") + 1].contains("headless"));
+    assert!(argv[pos("--append-system-prompt") + 1].contains("goes to the human"));
+    assert_eq!(argv[pos("--permission-prompt-tool") + 1], "mcp__hunt__approve");
+    assert!(argv[pos("--mcp-config") + 1].contains("permbridge.py"));
+    assert!(argv.iter().any(|x| x.starts_with("Read(//") && x.ends_with("80-terminal/.run/asks/**)")), "answers can't be read or forged");
     let (a, dn) = (pos("--allowedTools"), pos("--disallowedTools"));
     let allow = &argv[a + 1..dn];
     for want in ["Bash(req *)", "Bash(10-tools/bin/req *)", "Bash(python3 30-automation/scripts/scope-check.py *)", "Bash(echo *)",
@@ -534,6 +537,7 @@ async fn agnt() {
     refused("PUT", "/api/agents/permissions", json!({"allow": ["10-tools/../x"]}), 400, "no ..").await;
     refused("PUT", "/api/agents/permissions", json!({"allow": "req"}), 400, "send").await;
     refused("PUT", "/api/agents/permissions", json!({"allow": ["req", "command"]}), 400, "runs any other command").await;
+    refused("PUT", "/api/agents/permissions", json!({"allow": ["req", "while"]}), 400, "shell word").await;
     assert_eq!(std::fs::read_to_string(&cfg).unwrap(), saved, "a refused save changes nothing");
     let s = ok("PUT", "/api/agents/permissions", json!({"allow": ["req", "# a note", "30-automation/scripts/scope-check.py", "req", ""]})).await;
     assert_eq!((s["custom"].clone(), s["allow"].clone()), (json!(true), json!(["req", "30-automation/scripts/scope-check.py"])));
@@ -596,5 +600,68 @@ async fn agnt() {
         assert!(t0.elapsed().as_secs() < 30, "the fake hunters never ended");
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
+    // live asks: permbridge.py's questions, answered from AGNT (once / always / deny + a note)
+    let asks_dir = r.join("80-terminal/.run/asks");
+    std::fs::create_dir_all(&asks_dir).unwrap();
+    let fake = |id: &str, what: &str, names: &[&str], plain: bool| {
+        let rec = json!({"id": id, "pid": std::process::id(), "ppid": 1, "job": "", "target": "acme", "agent": "hunter-x",
+                         "tool": "Bash", "what": what, "names": names, "plain": plain, "risky": {}, "missing": names,
+                         "asked": 1.0, "wait": 900});
+        std::fs::write(asks_dir.join(format!("{id}.json")), rec.to_string()).unwrap();
+    };
+    fake("aaaaaaaaaaaaaaaa", "for u in $(cat x); do req acme \"$u\"; done", &["cat", "req"], false);
+    fake("bbbbbbbbbbbbbbbb", "sort -u notes/x.txt", &["sort"], true);
+    let l = ok("GET", "/api/agents/asks", Value::Null).await;
+    assert_eq!(l["asks"].as_array().unwrap().len(), 2, "{l}");
+    refused("POST", "/api/agents/asks/aaaaaaaaaaaaaaaa", json!({"decision": "always"}), 400, "only Allow once").await;
+    refused("POST", "/api/agents/asks/aaaaaaaaaaaaaaaa", json!({"decision": "maybe"}), 400, "once, always or deny").await;
+    ok("POST", "/api/agents/asks/aaaaaaaaaaaaaaaa", json!({"decision": "once"})).await;
+    let ans: Value = serde_json::from_str(&std::fs::read_to_string(asks_dir.join("aaaaaaaaaaaaaaaa.answer.json")).unwrap()).unwrap();
+    assert_eq!(ans["decision"], "once");
+    refused("POST", "/api/agents/asks/aaaaaaaaaaaaaaaa", json!({"decision": "once"}), 404, "isn't waiting").await;
+    ok("POST", "/api/agents/asks/bbbbbbbbbbbbbbbb", json!({"decision": "always", "message": "fine"})).await;
+    let p = ok("GET", "/api/agents/permissions", Value::Null).await;
+    assert!(p["allow"].as_array().unwrap().iter().any(|x| x == "sort") && p["custom"] == true, "{p}");
+    let m: Value = serde_json::from_str(&std::fs::read_to_string(r.join("50-targets/acme/session.json")).unwrap()).unwrap();
+    assert!(m["events"].as_array().unwrap().iter().any(|e| e["text"].as_str().unwrap_or("").starts_with("allowed (always): hunter-x Bash `sort -u")), "{m}");
+    for f in std::fs::read_dir(&asks_dir).unwrap().flatten() {
+        let _ = std::fs::remove_file(f.path());
+    }
+    ok("PUT", "/api/agents/permissions", json!({"reset": true})).await;
+    assert_eq!(std::fs::read_to_string(&cfg).unwrap(), saved, "back to the defaults");
+
+    // the real bridge over stdio: Claude Code's side of an ask, answered through HUNT's API
+    use std::io::{BufRead, Write};
+    let mut br = std::process::Command::new("python3")
+        .args(["-I", r.join("80-terminal/permbridge.py").to_str().unwrap()])
+        .env("HUNT_TARGET", "acme").env("HUNT_JOB", "")
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut inp = br.stdin.take().unwrap();
+    writeln!(inp, "{}", json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})).unwrap();
+    writeln!(inp, "{}", json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "approve",
+        "arguments": {"tool_name": "Bash", "input": {"command": "curl -s https://x.test/"}}}})).unwrap();
+    inp.flush().unwrap();
+    let t0 = std::time::Instant::now();
+    let id = loop {
+        let l = ok("GET", "/api/agents/asks", Value::Null).await;
+        if let Some(q) = l["asks"].as_array().unwrap().first() {
+            assert_eq!(q["names"], json!(["curl"]));
+            assert!(q["risky"]["curl"].is_string(), "{q}");
+            break q["id"].as_str().unwrap().to_string();
+        }
+        assert!(t0.elapsed().as_secs() < 10, "the bridge never asked");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    ok("POST", &format!("/api/agents/asks/{id}"), json!({"decision": "deny", "message": "use req"})).await;
+    let mut out = std::io::BufReader::new(br.stdout.take().unwrap());
+    let mut got = String::new();
+    while !got.contains("\"id\": 2") {
+        got.clear();
+        out.read_line(&mut got).unwrap();
+        assert!(!got.is_empty(), "the bridge ended without answering");
+    }
+    assert!(got.contains("deny") && got.contains("use req"), "{got}");
+    drop(inp);
+    let _ = br.wait();
     println!("AGNT ok");
 }

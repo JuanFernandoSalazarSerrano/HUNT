@@ -238,7 +238,7 @@ fn fmt_event(e: &Map<String, Value>, meta: &mut Map<String, Value>) -> Option<Ve
                     _ => String::new(),
                 };
                 if is_refusal(&text) {
-                    out.push("  ✗ refused: Claude Code wanted your permission, and a headless run can't ask".into());
+                    out.push("  ✗ refused: you said no, nobody answered in time, or a locked file".into());
                 }
             }
         }
@@ -282,7 +282,7 @@ fn refusals(d: &[Value], meta: &mut Map<String, Value>) -> Vec<String> {
     }
     let n = list.len();
     let mut out = vec![String::new(), format!(
-        "■ {n} {} refused: a headless run can't ask you, so the result is incomplete, not \"nothing found\".",
+        "■ {n} {} refused (you said no, nobody answered in time, or a locked file), so the result is incomplete, not \"nothing found\".",
         if n == 1 { "command was" } else { "commands were" }
     )];
     for x in list.iter().take(12) {
@@ -413,6 +413,8 @@ fn spawn(job: &Job) -> std::io::Result<Spawned> {
                 cmd.env_remove(&k);
             }
         }
+        // permbridge.py (the live permission asks) tells HUNT which job is asking; the MCP call waits for the human
+        cmd.env("HUNT_JOB", &job.id).env("HUNT_TARGET", &job.target).env("MCP_TOOL_TIMEOUT", "3700000");
     }
     // own session + process group (start_new_session=True): Ctrl-C / SIGHUP of the app don't reach the job
     unsafe {
@@ -657,7 +659,7 @@ mod tests {
         let mut m = Map::new();
         // live: a refused tool call (string or list content); an ordinary tool error says nothing extra
         let u = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true,"content":"This command requires approval"}]}}"#;
-        assert_eq!(fmt_stream_json(u, &mut m), vec!["  ✗ refused: Claude Code wanted your permission, and a headless run can't ask"]);
+        assert_eq!(fmt_stream_json(u, &mut m), vec!["  ✗ refused: you said no, nobody answered in time, or a locked file"]);
         let u2 = r#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":[{"type":"text","text":"Permission to use Bash with command x has been denied."}]}]}}"#;
         assert_eq!(fmt_stream_json(u2, &mut m).len(), 1);
         let u3 = r#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"exit 1"},{"type":"tool_result","is_error":false,"content":"requires approval"}]}}"#;
@@ -668,7 +670,7 @@ mod tests {
             {"tool_name":"Write","tool_use_id":"t2","tool_input":{"file_path":"/w/00-hitl/approved/x.md"}}]}"#;
         let out = fmt_stream_json(&r.replace('\n', ""), &mut m);
         assert_eq!(out[3], "");
-        assert_eq!(out[4], "■ 2 commands were refused: a headless run can't ask you, so the result is incomplete, not \"nothing found\".");
+        assert_eq!(out[4], "■ 2 commands were refused (you said no, nobody answered in time, or a locked file), so the result is incomplete, not \"nothing found\".");
         assert_eq!(out[5], "  ✗ Bash: req info acme");
         assert_eq!(out[6], "  ✗ Write: /w/00-hitl/approved/x.md");
         let again = r#"{"type":"result","permission_denials":[{"tool_name":"Bash","tool_use_id":"t1","tool_input":{"command":"req info acme"}},{"tool_name":"Bash","tool_use_id":"t3","tool_input":{"command":"curl x"}}]}"#;

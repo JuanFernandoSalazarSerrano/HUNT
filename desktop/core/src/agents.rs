@@ -111,6 +111,36 @@ pub fn permissions_put(body: &Value) -> R<Value> {
     term_py("agentperms.py", &["set", "--hunts", &hunts_arg()], Some(&body.to_string()))
 }
 
+/// What agents are waiting on right now (permbridge.py's questions), with the job's label when HUNT knows it.
+pub fn asks() -> R<Value> {
+    let mut r = term_py("agentperms.py", &["asks"], None)?;
+    let all = jobs::listing(None);
+    if let Some(Value::Array(a)) = r.get_mut("asks") {
+        for q in a.iter_mut() {
+            let id = q["job"].as_str().unwrap_or("").to_string();
+            if let Some(j) = all.as_array().and_then(|l| l.iter().find(|j| !id.is_empty() && j["id"] == id.as_str())) {
+                q["label"] = j["label"].clone();
+                if q["target"].as_str().unwrap_or("").is_empty() {
+                    q["target"] = j["target"].clone();
+                }
+            }
+        }
+    }
+    Ok(r)
+}
+
+/// The human's answer to one ask (once | always | deny, + a note for the agent). Recorded in the session's events.
+pub fn answer(id: &str, body: &Value) -> R<Value> {
+    let Value::Object(mut m) = body.clone() else { return err(400, "send a JSON object") };
+    m.insert("id".into(), json!(id));
+    let r = term_py("agentperms.py", &["answer", "--hunts", &hunts_arg()], Some(&Value::Object(m).to_string()))?;
+    let t = r["target"].as_str().unwrap_or("");
+    if !t.is_empty() && tdir(t).is_ok() {
+        crate::sessions::event(t, r["event"].as_str().unwrap_or(""));
+    }
+    Ok(r)
+}
+
 /// The fixed prompt, plus the HELM sentence every run gets (the steering is in the files, never in the prompt).
 pub fn prompt_for(target: &str, agent: &str, cls: &str, file: &str, asset: &str) -> R<String> {
     prompt_with(target, agent, cls, "", file, asset)

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { DESKTOP, ago, api, sse } from "./api";
-import { AREAS_OF, AskModal, Ctx, IntelModal, PaneBoundary, SCREENS, SESSION_AREAS, TAPE_AREAS, useGlobal, type Ask, type HuntCtx, type ScopFix } from "./ui";
+import { AREAS_OF, AskModal, Ctx, IntelModal, PaneBoundary, SCREENS, SESSION_AREAS, TAPE_AREAS, useAsks, useGlobal, type Ask, type HuntCtx, type ScopFix } from "./ui";
 import { usePipes } from "./pipes";
 import Home from "./screens/Home";
 import Wizard from "./screens/Wizard";
@@ -70,6 +70,7 @@ function Tape({ onPick }: { onPick: (e: any) => void }) {
 export default function App() {
   const qc = useQueryClient();
   const g = useGlobal();
+  const asks = useAsks();
   const [cur, setCurRaw] = useState<string | null>(() => { try { return localStorage.getItem("hunt.cur"); } catch { return null; } });
   const [ui, setUi] = useState<UI>(() => load(`hunt.ui.${cur || "_"}`, DEFAULT_UI));
   const [cmd, setCmd] = useState("");
@@ -287,6 +288,9 @@ export default function App() {
           <span className="mark">HUNT</span>
           <span className="stat"><span className="lb">Session</span><span className="v">{cur || "none"}</span></span>
           <span className="stat"><span className="lb">Waiting on you</span><span className={"v" + (g.data?.pending ? " alert" : "")}>{g.data?.pending ?? "…"}</span></span>
+          {asks.length > 0 && <span className="stat click" onClick={() => go("AGNT")} title="An agent is waiting for your yes or no (AGNT)">
+            <span className="lb">Agent asks</span><span className="v alert">{asks.length}</span>
+          </span>}
           <span className="stat hide-sm"><span className="lb">Blocks</span><span className={"v" + (g.data?.blocks ? " alert" : "")}>{g.data?.blocks ?? "…"}</span></span>
           <span className="stat hide-sm click" onClick={() => go("HELM")} title="HELM: the steering every agent reads first (F12)">
             <span className="lb">HELM</span>

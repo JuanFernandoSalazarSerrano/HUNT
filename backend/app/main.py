@@ -483,6 +483,16 @@ async def agent_launch(t: str, b: AgentBody):
     return agents.launch(t, b.agent, b.cls, b.file, b.asset, b.confirm, b.dry_run, b.text)
 
 
+@app.get("/api/agents/asks")
+def agent_asks():
+    return agents.asks()
+
+
+@app.post("/api/agents/asks/{rid}")
+def agent_answer(rid: str, body: dict):
+    return agents.answer(rid, body)
+
+
 @app.get("/api/agents/permissions")
 def agent_perms():
     return agents.permissions()
