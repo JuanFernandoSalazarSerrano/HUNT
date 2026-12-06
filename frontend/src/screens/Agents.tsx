@@ -23,13 +23,19 @@ type Perms = {
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$/;
 const SCRIPT = /^(10-tools|30-automation)\/[A-Za-z0-9_.+/-]{1,200}$/;
 const INTERP = new Set(["python3", "python", "bash", "sh"]);
+// wrappers run the next word: suggest that program, never the wrapper (allowing `command` would allow everything)
+const WRAP = new Set(["command", "builtin", "exec", "nohup", "time", "nice", "ionice", "stdbuf", "timeout", "sudo", "env", "xargs", "watch", "unbuffer"]);
 
 /** What to add to the list so this refused shell line would run: one entry per program in it. */
 function suggest(cmd: string, p: Perms): string[] {
   const out: string[] = [];
   for (const seg of cmd.split(/&&|\|\||;|\||\n|\$\(|`/)) {
     let toks = seg.trim().split(/\s+/).filter(Boolean);
-    while (toks.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(toks[0])) toks = toks.slice(1);
+    for (let n = 0; n < 8 && toks.length; n++) {
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(toks[0])) toks = toks.slice(1);
+      else if (WRAP.has(toks[0])) { toks = toks.slice(1); while (toks.length && (toks[0].startsWith("-") || /^\d+[smhd]?$/.test(toks[0]))) toks = toks.slice(1); }
+      else break;
+    }
     if (!toks.length || ["cd", "(", ")", "{", "}"].includes(toks[0])) continue;
     let t = toks[0];
     if (INTERP.has(t) && toks[1] && !toks[1].startsWith("-")) t = toks[1];
@@ -38,7 +44,7 @@ function suggest(cmd: string, p: Perms): string[] {
     if (t.startsWith("./")) t = t.slice(2);
     let e = t.startsWith("10-tools/bin/") ? t.slice(13) : SCRIPT.test(t) && !t.includes("..") ? t : t.split("/").pop() || "";
     e = e.replace(/[)"']+$/, "");
-    if ((NAME.test(e) || SCRIPT.test(e)) && !out.includes(e)) out.push(e);
+    if ((NAME.test(e) || SCRIPT.test(e)) && !WRAP.has(e) && !out.includes(e)) out.push(e);
   }
   return out;
 }

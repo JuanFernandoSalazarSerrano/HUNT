@@ -125,10 +125,11 @@ role file, CLAUDE.md and AGENTS.md load, plus the flags `../agentperms.py` build
 - `--append-system-prompt`: a short note that the run is headless; don't retry or work around a refused command, list it.
 - `--allowedTools …`: what agents may run without asking. Headless runs can't answer a permission prompt, so anything else
   is refused. The list is `agent_allow` in `config.json`, edited in AGNT → Permissions; without it, the defaults:
-  req and the guardrail scripts, `@pipelines` (every script in pipelines.conf), echo/anew/uro/jq/gau/secctx and the T1 tools
+  req and the guardrail scripts, `@pipelines` (every script in pipelines.conf), read-only helpers
+  (echo, date, grep, head, tail, cut, tr, wc, sha256sum), anew/uro/jq/gau/secctx and the T1 tools
   (subfinder, dnsx, httpx, tlsx, katana, cariddi, nuclei, aquatone, arjun, linkfinder, secretfinder, gotator). Each name
-  becomes one rule per way it's typed (`req`, `10-tools/bin/req`, the full path, `python3 <script>`…). A rule can't see
-  flags.
+  becomes one rule per way it's typed (`req`, `command req`, `10-tools/bin/req`, the full path, `python3 <script>`…).
+  Wrappers that run anything (`command`, `exec`, `eval`, `builtin`, `source`) can't be entries. A rule can't see flags.
 - `--disallowedTools …`, fixed: human-only files stay locked even under `acceptEdits` (`00-hitl/approved|rejected`, every
   HELM.md, program.md, scope/, findings/validated|rejected, reports/submitted, the guardrail scripts, pipelines.conf,
   `.claude/`, CLAUDE.md, AGENTS.md, MAP.md, this `config.json`, `.secrets/`), and the API keys and req's cookie jars can't

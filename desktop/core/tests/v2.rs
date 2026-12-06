@@ -519,10 +519,12 @@ async fn agnt() {
     assert!(argv[pos("--append-system-prompt") + 1].contains("headless"));
     let (a, dn) = (pos("--allowedTools"), pos("--disallowedTools"));
     let allow = &argv[a + 1..dn];
-    for want in ["Bash(req *)", "Bash(10-tools/bin/req *)", "Bash(python3 30-automation/scripts/scope-check.py *)", "Bash(echo *)"] {
+    for want in ["Bash(req *)", "Bash(10-tools/bin/req *)", "Bash(python3 30-automation/scripts/scope-check.py *)", "Bash(echo *)",
+                 "Bash(date *)", "Bash(command grep *)", "Bash(command head *)"] {
         assert!(allow.iter().any(|x| x == want), "{want} not allowed: {allow:?}");
     }
     assert!(!allow.iter().any(|x| x.starts_with("Bash(curl")), "curl must not be allowed");
+    assert!(!allow.iter().any(|x| x == "Bash(command *)" || x == "Bash(command)"), "bare `command` runs anything");
     assert!(argv[dn + 1..].iter().any(|x| x == &format!("Edit(/{}/00-hitl/approved/**)", r.display())), "approved/ must be locked");
     assert_eq!(&argv[argv.len() - 2..], ["--permission-mode", "acceptEdits"], "a flag must follow the variadic lists");
     assert_eq!(d["allow"], p["allow"]);
@@ -531,6 +533,7 @@ async fn agnt() {
     refused("PUT", "/api/agents/permissions", json!({"allow": ["x$(id)"]}), 400, "shell signs").await;
     refused("PUT", "/api/agents/permissions", json!({"allow": ["10-tools/../x"]}), 400, "no ..").await;
     refused("PUT", "/api/agents/permissions", json!({"allow": "req"}), 400, "send").await;
+    refused("PUT", "/api/agents/permissions", json!({"allow": ["req", "command"]}), 400, "runs any other command").await;
     assert_eq!(std::fs::read_to_string(&cfg).unwrap(), saved, "a refused save changes nothing");
     let s = ok("PUT", "/api/agents/permissions", json!({"allow": ["req", "# a note", "30-automation/scripts/scope-check.py", "req", ""]})).await;
     assert_eq!((s["custom"].clone(), s["allow"].clone()), (json!(true), json!(["req", "30-automation/scripts/scope-check.py"])));

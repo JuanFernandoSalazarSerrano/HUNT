@@ -42,24 +42,29 @@ DEFAULT_ALLOW = [
     "30-automation/scripts/hitl-request.sh",
     "30-automation/scripts/abc.py",
     "@pipelines",
-    # helpers (echo: agents end commands with `; echo "rc=$?"`, and Claude Code refuses the whole line without it)
-    "echo", "anew", "uro", "jq", "gau", "secctx",
+    # helpers. echo: agents end commands with `; echo "rc=$?"`. date: the agent-actions.log timestamps (`date -Iseconds`
+    # needs a rule). grep & co: a regex with {…} ( | makes Claude Code ask, even for `command grep` (AGENTS.md §10)
+    "echo", "date", "grep", "head", "tail", "cut", "tr", "wc", "sha256sum", "anew", "uro", "jq", "gau", "secctx",
     # T1 tools: they don't check scope themselves; the agent pipes hosts through scope-check first
     "subfinder", "dnsx", "httpx", "tlsx", "katana", "cariddi", "nuclei", "aquatone", "arjun",
     "linkfinder", "secretfinder", "gotator",
 ]
 
 # Allowed if you insist, after a warning: each one lets an agent do far more than its name suggests.
+# shell builtins that run whatever follows them: never an entry. `command <name>` is added for every name on the list.
+WRAPPERS = {"command", "builtin", "exec", "eval", "source"}
+
 RISKY = {
     **dict.fromkeys(["bash", "sh", "zsh", "dash", "fish", "python", "python3", "perl", "ruby", "node", "php", "lua",
-                     "env", "xargs", "eval", "exec", "timeout", "nohup", "setsid", "sudo", "su", "doas", "docker",
-                     "make", "parallel"],
+                     "env", "xargs", "timeout", "nohup", "setsid", "sudo", "su", "doas", "docker",
+                     "make", "parallel", "nice", "ionice", "stdbuf", "time", "watch", "chroot",
+                     "script", "busybox", "unbuffer", "flock", "strace", "ltrace", "gdb", "source"],
                     "runs any other command, so every other rule and lock stops mattering"),
     **dict.fromkeys(["curl", "wget", "nc", "ncat", "netcat", "socat", "ssh", "scp", "rsync", "telnet", "ftp",
                      "http", "https", "httpie", "aria2c", "git", "nmap", "masscan"],
                     "reaches hosts without req's scope check, rate limit and logging"),
     **dict.fromkeys(["rm", "mv", "cp", "dd", "tee", "sed", "awk", "perl", "find", "chmod", "chown", "ln", "install",
-                     "truncate", "kill", "pkill", "killall", "crontab"],
+                     "truncate", "kill", "pkill", "killall", "crontab", "sort", "uniq", "split", "tar", "unzip", "rsync"],
                     "changes or deletes files and processes outside what the locks can see"),
 }
 
@@ -94,7 +99,8 @@ NOTE = (
     "Shell commands outside HUNT's allowed list (AGNT > Permissions) are refused without asking, and the human-only "
     "files are locked (00-hitl/approved and rejected, every HELM.md, program.md, scope/, findings/validated, "
     "config files, .claude/, the API keys). Run tools from the workspace root, the way the role files write them "
-    "(`req ...`, `python3 30-automation/scripts/scope-check.py ...`). If a command or file is refused, don't retry it "
+    "(`req ...`, `python3 30-automation/scripts/scope-check.py ...`); to search or read files, the Grep and Read tools "
+    "need no permission. If a command or file is refused, don't retry it "
     "and don't work around it with another tool, interpreter or file trick: finish what you can, then list every "
     "refused command under 'Refused commands' in your final answer, so the human can allow it and run you again."
 )
@@ -166,6 +172,10 @@ def check(entry: str) -> dict:
     if not NAME.match(e):
         return {"entry": e, "kind": "?", "ok": False, "found": False, "paths": [],
                 "why": "a command name: letters, digits and . _ - + only (no spaces, quotes, wildcards or shell signs)"}
+    if e in WRAPPERS:
+        return {"entry": e, "kind": "?", "ok": False, "found": False, "paths": [],
+                "why": f"`{e}` runs any other command, so it can't be on the list. Allow the program after it instead: "
+                       f"`{e} grep` is covered by `grep`"}
     found = _locations(e)
     r = {"entry": e, "kind": "command", "ok": True, "found": bool(found), "paths": found,
          "why": "" if found else "not found on PATH, in 10-tools/bin or the usual bin folders"}
@@ -191,7 +201,7 @@ def _forms(entry: dict) -> list[str]:
     out: list[str] = []
     if entry["kind"] == "command":
         name = entry["entry"]
-        out.append(name)
+        out += [name, f"command {name}"]          # AGENTS.md §10: `command grep`, past the shell's wrapper functions
         for loc in entry["paths"]:
             out.append(loc)
             if loc.startswith(home + "/"):
