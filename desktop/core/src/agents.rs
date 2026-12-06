@@ -71,11 +71,18 @@ pub fn options(target: &str) -> R<Value> {
         v.sort();
         v
     };
-    let hunt: Vec<String> = hunt_assets(target)?
+    // Every row, by rank (the HUNT tab's numbering). The Status column is free text when an agent wrote it
+    // (the HUNT tab shows such rows as "todo"), so only the human's own words close a row: done, dropped.
+    let hunt: Vec<Value> = hunt_assets(target)?
         .into_iter()
-        .filter(|(_, s)| ["todo", "next", ""].contains(&s.to_lowercase().as_str()))
-        .map(|(a, _)| a)
-        .take(30)
+        .enumerate()
+        .filter(|(_, (a, _))| !a.is_empty())
+        .map(|(i, (a, s))| {
+            let st = s.trim().to_lowercase();
+            let st = if ["next", "doing", "done", "dropped"].contains(&st.as_str()) { st } else { "todo".into() };
+            json!({"n": i + 1, "asset": a, "status": st})
+        })
+        .take(100)
         .collect();
     let c = config();
     Ok(json!({"agents": AGENTS, "cost": cost_table()?, "classes": classes(), "candidates": list("findings/candidates"),

@@ -41,8 +41,19 @@ def options(target: str) -> dict:
     valid = sorted(rel_root(f) for f in (t / "findings/validated").glob("*.md"))
     return {"agents": AGENTS,
             "cost": abc_mod().COST, "classes": CLASSES, "candidates": cands, "validated": valid,
-            "hunt": [r["asset"] for r in hunt_get(target)["rows"] if r["status"].lower() in ("todo", "next", "")][:30],
+            "hunt": hunt_items(target),
             "claude_found": bool(shutil.which(config()["claude_bin"])), "config": config(), "last_run": last_run(t)}
+
+
+def hunt_items(target: str) -> list[dict]:
+    """Every row, by rank (the HUNT tab's numbering). The Status column is free text when an agent wrote it (the HUNT
+    tab shows such rows as "todo"), so only the human's own words close a row: done, dropped."""
+    out = []
+    for i, r in enumerate(hunt_get(target)["rows"]):
+        if r["asset"]:
+            st = r["status"].strip().lower()
+            out.append({"n": i + 1, "asset": r["asset"], "status": st if st in ("next", "doing", "done", "dropped") else "todo"})
+    return out[:100]
 
 
 def last_run(t) -> dict | None:

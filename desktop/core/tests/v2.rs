@@ -582,6 +582,22 @@ async fn agnt() {
     refused("POST", a, json!({"agent": "hunter", "cls": "custom", "text": "x".repeat(601), "dry_run": true}), 400, "under 600").await;
     refused("POST", a, json!({"agent": "hunter", "cls": "nope", "dry_run": true}), 400, "pick a vuln class").await;
 
+    // the hunt-list picker: every row by rank, even when an agent wrote free text in the Status column
+    let hs = r.join("50-targets/acme/notes/attack-surface.md");
+    let keep = std::fs::read_to_string(&hs).ok();
+    std::fs::write(&hs, "# Attack surface\n\n| # | Asset / feature | Why it's interesting | Ideas to test | Status |\n|---|---|---|---|---|\n\
+        | 1 | **app `/a?x=`** | why | ideas | T2 · **pending** `00-hitl/pending/x.md` |\n| 2 | api /b | why | ideas | done |\n\
+        | 3 |  | only a why | | todo |\n| 4 | api /c | why | ideas | NEXT |\n").unwrap();
+    let o = ok("GET", a, Value::Null).await;
+    assert_eq!(o["hunt"], json!([{"n": 1, "asset": "**app `/a?x=`**", "status": "todo"}, {"n": 2, "asset": "api /b", "status": "done"},
+                                 {"n": 4, "asset": "api /c", "status": "next"}]), "{o}");
+    let d = ok("POST", a, json!({"agent": "hunter", "cls": "xss", "asset": "**app `/a?x=`**", "dry_run": true})).await;
+    assert!(d["prompt"].as_str().unwrap().contains("focus on hunt-list item: **app `/a?x=`**"), "{d}");
+    match keep {
+        Some(k) => std::fs::write(&hs, k).unwrap(),
+        None => std::fs::remove_file(&hs).unwrap(),
+    }
+
     // hunters run side by side (max_hunters, default 3); nothing else runs next to them
     let h1 = ok("POST", a, json!({"agent": "hunter", "cls": "auto", "confirm": true})).await;
     assert_eq!(h1["job"]["group"], "hunter", "{h1}");

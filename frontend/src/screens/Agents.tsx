@@ -227,6 +227,15 @@ function Asks({ asks, answer }: { asks: any[]; answer: (q: any, decision: string
   );
 }
 
+type HuntItem = { n: number; asset: string; status: string };
+
+// "#3 · landweb /checkhdf?hdf=…" for the hunt-list picker: the rank the HUNT tab shows, the asset without its markdown.
+function huntLabel(h: HuntItem): string {
+  const a = h.asset.replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
+  const short = a.length > 110 ? a.slice(0, 109) + "…" : a;
+  return `#${h.n} · ${short}` + (h.status !== "todo" ? ` (${h.status})` : "");
+}
+
 export default function Agents() {
   const { cur, flash, ask, agentPreset, setAgentPreset } = useHunt();
   const qc = useQueryClient();
@@ -356,7 +365,7 @@ export default function Agents() {
       <div className="row">
         {agent === "hunter" && <>
           <label className="f">class<select className="in" value={cls} onChange={(e) => setCls(e.target.value)}><option value="">Pick a bug class</option><option value="auto">Most logical bug class for this asset</option>{d?.classes.map((c: string) => <option key={c}>{c}</option>)}<option value="custom">Write…</option></select></label>
-          <label className="f">hunt-list item (optional)<select className="in" value={asset} onChange={(e) => setAsset(e.target.value)}><option value="">Whole ranked list</option>{d?.hunt.map((h: string) => <option key={h}>{h}</option>)}</select></label>
+          <label className="f">hunt-list item (optional)<select className="in" value={asset} onChange={(e) => setAsset(e.target.value)}><option value="">Whole ranked list</option>{d?.hunt.map((h: HuntItem) => <option key={h.n} value={h.asset} title={h.asset}>{huntLabel(h)}</option>)}</select></label>
         </>}
         {agent === "validator" && <label className="f">candidate<select className="in" value={file} onChange={(e) => setFile(e.target.value)}><option value="">Pick a candidate</option>{d?.candidates.map((c: string) => <option key={c} value={c}>{c.split("/").pop()}</option>)}</select></label>}
         {agent === "reporter" && <label className="f">validated finding<select className="in" value={file} onChange={(e) => setFile(e.target.value)}><option value="">Pick a validated finding</option>{d?.validated.map((c: string) => <option key={c} value={c}>{c.split("/").pop()}</option>)}</select></label>}
