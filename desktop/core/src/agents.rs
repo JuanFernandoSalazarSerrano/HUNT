@@ -195,6 +195,8 @@ pub fn launch(target: &str, l: Launch) -> R<Value> {
     let mut meta = Map::new();
     meta.insert("prompt".into(), json!(prompt));
     meta.insert("cost_class".into(), cost);
-    let j = jobs::start(target, "agent", &label, argv, vec![("REQ_AGENT".into(), l.agent.into())], meta)?;
+    // the role files ask for hunter-<class>: set it here, because Claude Code refuses `REQ_AGENT=… req …` headless
+    let who = if l.agent == "hunter" && !l.cls.is_empty() { format!("hunter-{}", l.cls) } else { l.agent.to_string() };
+    let j = jobs::start(target, "agent", &label, argv, vec![("REQ_AGENT".into(), who)], meta)?;
     Ok(json!({"job": j.public(), "prompt": prompt}))
 }

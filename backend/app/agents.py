@@ -130,5 +130,6 @@ def launch(target: str, agent: str, cls: str, file: str, asset: str, confirm: bo
     if not shutil.which(argv[0]):
         raise HTTPException(500, f"{argv[0]} not found on PATH")
     j = jobs.start(target, "agent", f"{agent}" + (f" {cls}" if cls else ""), argv,
-                   env={"REQ_AGENT": agent}, meta={"prompt": prompt, "cost_class": cost})
+                   env={"REQ_AGENT": f"hunter-{cls}" if agent == "hunter" and cls else agent},
+                   meta={"prompt": prompt, "cost_class": cost})
     return {"job": j.public(), "prompt": prompt}

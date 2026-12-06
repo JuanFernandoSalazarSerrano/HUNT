@@ -27,6 +27,14 @@ const INTERP = new Set(["python3", "python", "bash", "sh"]);
 const WRAP = new Set(["command", "builtin", "exec", "nohup", "time", "nice", "ionice", "stdbuf", "timeout", "sudo", "env", "xargs", "watch", "unbuffer"]);
 
 /** What to add to the list so this refused shell line would run: one entry per program in it. */
+// shapes Claude Code refuses headless whatever the list says: nothing to allow, the agent has to write it plainly
+function trick(cmd: string): string {
+  if (/(^|&&|;|\|\|)\s*[A-Za-z_][A-Za-z0-9_]*=\S*\s+\S/.test(cmd)) return "a VAR=value prefix is always refused headless: nothing to allow (HUNT sets REQ_AGENT itself now)";
+  if (cmd.includes(`'"'"'`)) return "a quote trick ('\"'\"') is always refused headless: nothing to allow, the agent has to write the pattern plainly";
+  if (/(^|&&|;)\s*cd\s/.test(cmd)) return "a cd before relative paths is always refused while files are locked: nothing to allow, the agent has to use paths from the workspace root";
+  return "";
+}
+
 function suggest(cmd: string, p: Perms): string[] {
   const out: string[] = [];
   for (const seg of cmd.split(/&&|\|\||;|\||\n|\$\(|`/)) {
@@ -144,7 +152,7 @@ function RefusedNote({ refused, p, title, allow }: { refused: Refused[]; p?: Per
             <div key={(r.id || "") + i} className="row" style={{ alignItems: "baseline" }}>
               <code className="refused" title={r.what}>{r.tool}: {r.what}</code>
               {r.tool !== "Bash" && <span className="muted">locked: a human-only file, or one outside the folders agents may use</span>}
-              {r.tool === "Bash" && !names.length && <span className="muted">already on the list (if it's refused again: a locked file, a shell trick, or a name HUNT can't find)</span>}
+              {r.tool === "Bash" && !names.length && <span className="muted">{trick(r.what) || "already on the list (if it's refused again: a locked file, a shell trick, or a name HUNT can't find)"}</span>}
               {names.map((n) => (
                 <button key={n} className={"btn sm" + (p?.risky[n] ? " danger" : "")} onClick={() => allow([n])}
                   title={p?.risky[n] ? `Careful: ${n} ${p.risky[n]}` : `Add ${n} to the list`}>Allow {n}</button>
@@ -203,7 +211,12 @@ export default function Agents() {
       return true;
     } catch (e: any) { flash(e.message, true); return false; }
   };
-  const allowNames = (names: string[]) => { if (p) save([...p.allow, ...names.filter((n) => !p.allow.includes(n))]); };
+  // keep the list's unusable entries (a refused name, shell signs) out, or saving it fails and the button does nothing
+  const allowNames = (names: string[]) => {
+    if (!p) return;
+    const bad = new Set(p.entries.filter((e) => !e.ok).map((e) => e.entry));
+    save([...p.allow.filter((n) => !bad.has(n)), ...names.filter((n) => !p.allow.includes(n))]);
+  };
 
   const launch = async () => {
     const body = { agent, cls, file, asset };

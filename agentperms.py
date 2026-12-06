@@ -100,7 +100,10 @@ NOTE = (
     "files are locked (00-hitl/approved and rejected, every HELM.md, program.md, scope/, findings/validated, "
     "config files, .claude/, the API keys). Run tools from the workspace root, the way the role files write them "
     "(`req ...`, `python3 30-automation/scripts/scope-check.py ...`); to search or read files, the Grep and Read tools "
-    "need no permission. If a command or file is refused, don't retry it "
+    "need no permission. Never cd: use paths from the workspace root (50-targets/<t>/...), because a relative path after "
+    "a cd is refused while files are locked. REQ_AGENT is already set for you: never put VAR=value in front "
+    "of a command, and keep patterns free of quote tricks like '\"'\"', because Claude Code refuses both whatever the "
+    "list says. If a command or file is refused, don't retry it "
     "and don't work around it with another tool, interpreter or file trick: finish what you can, then list every "
     "refused command under 'Refused commands' in your final answer, so the human can allow it and run you again."
 )
