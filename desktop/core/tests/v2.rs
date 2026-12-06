@@ -567,5 +567,34 @@ async fn agnt() {
     let m: Value = serde_json::from_str(&std::fs::read_to_string(r.join("50-targets/acme/session.json")).unwrap()).unwrap();
     assert!(m["events"].as_array().unwrap().iter().any(|e| e["text"].as_str().unwrap_or("").starts_with("agent monitor finished rc=0") && e["text"].as_str().unwrap().ends_with(" · 3 refused")), "{m}");
     assert_eq!(std::fs::read_to_string(&cfg).unwrap(), saved, "reset gives back the same file");
+
+    // hunter classes: "auto" (it picks), "custom" (the human's words, one clean line), a real class, nothing else
+    let a = "/api/sessions/acme/agents";
+    let d = ok("POST", a, json!({"agent": "hunter", "cls": "auto", "dry_run": true})).await;
+    assert!(d["prompt"].as_str().unwrap().contains("pick the most logical bug class for the top open item"), "{d}");
+    let d = ok("POST", a, json!({"agent": "hunter", "cls": "custom", "text": "  look at\n the /export \u{7} endpoint ", "dry_run": true})).await;
+    assert!(d["prompt"].as_str().unwrap().contains("class as the human wrote it: \"look at the /export endpoint\""), "{d}");
+    refused("POST", a, json!({"agent": "hunter", "cls": "custom", "text": " \n ", "dry_run": true}), 400, "write what").await;
+    refused("POST", a, json!({"agent": "hunter", "cls": "custom", "text": "x".repeat(601), "dry_run": true}), 400, "under 600").await;
+    refused("POST", a, json!({"agent": "hunter", "cls": "nope", "dry_run": true}), 400, "pick a vuln class").await;
+
+    // hunters run side by side (max_hunters, default 3); nothing else runs next to them
+    let h1 = ok("POST", a, json!({"agent": "hunter", "cls": "auto", "confirm": true})).await;
+    assert_eq!(h1["job"]["group"], "hunter", "{h1}");
+    ok("POST", a, json!({"agent": "hunter", "cls": "custom", "text": "idor on /export", "confirm": true})).await;
+    refused("POST", a, json!({"agent": "monitor", "confirm": true}), 409, "only hunters run side by side").await;
+    ok("POST", a, json!({"agent": "hunter", "cls": "auto", "confirm": true})).await;
+    refused("POST", a, json!({"agent": "hunter", "cls": "auto", "confirm": true}), 409, "3 hunters are already running").await;
+    let st = ok("GET", "/api/state", Value::Null).await;
+    assert_eq!(st["running"].as_array().unwrap().iter().filter(|j| j["target"] == "acme" && j["group"] == "hunter").count(), 3, "{st}");
+    let t0 = std::time::Instant::now();
+    loop {
+        let l = ok("GET", "/api/jobs?target=acme", Value::Null).await;
+        if !l.as_array().unwrap().iter().any(|x| x["running"] == true) {
+            break;
+        }
+        assert!(t0.elapsed().as_secs() < 30, "the fake hunters never ended");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
     println!("AGNT ok");
 }

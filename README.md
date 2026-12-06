@@ -138,7 +138,11 @@ role file, CLAUDE.md and AGENTS.md load, plus the flags `../agentperms.py` build
 
 Every refused command (the result event's `permission_denials`) lands in the job's `meta.refused`: AGNT lists them with
 **Allow** buttons, the job header, the tape and the session event say `N refused`, and HOME (`abc.py`) reminds you for a week.
-Cost (USD, turns) is recorded in `logs/terminal-jobs.jsonl`. Tune `config.json`: `max_turns`, `model`, `agent_extra_args`
+The hunter's class is a class folder, `auto` (it picks the most logical class itself and says why) or `custom` (the
+human's own words, the request's `text`: one line, at most 600 characters). Hunters run side by side (job meta
+`group: hunter`, `parallel: max_hunters`, default 3): req's rate limit is shared across processes; any other job still
+runs alone on its program. HUNT sets `REQ_AGENT` (`hunter-<class>`) itself.
+Cost (USD, turns) is recorded in `logs/terminal-jobs.jsonl`. Tune `config.json`: `max_turns`, `model`, `max_hunters`, `agent_extra_args`
 (default `--permission-mode acceptEdits`), `agent_direct` (`false` = the old way: a session that launches the subagent).
 The shell: `python3 agentperms.py show` (or `argv`), and `echo '{"allow": ["req", "httpx"]}' | python3 agentperms.py set`
 (`{"reset": true}` = back to the defaults).

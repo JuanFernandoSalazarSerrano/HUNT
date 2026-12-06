@@ -297,7 +297,7 @@ export default function App() {
           </span>}
           <span className="stat grow"><span className="lb">Running</span>
             {running.length
-              ? running.map((j: any) => <span key={j.id} className="v go">{j.target} {j.label}</span>)
+              ? running.map((j: any, i: number) => <span key={j.id} className="v go">{i ? " · " : ""}{j.target} {j.label}</span>)
               : <span className="muted">nothing</span>}
           </span>
           {g.isError && <span className="stat"><span className="v alert">Backend unreachable: is run.sh still running?</span></span>}

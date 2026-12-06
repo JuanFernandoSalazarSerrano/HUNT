@@ -49,6 +49,8 @@ pub struct Job {
     pub argv: Vec<String>,
     pub env: Vec<(String, String)>,
     pub started: f64,
+    /// jobs of the same group may run side by side on one target (hunters); "" = alone
+    pub group: String,
     st: Mutex<State>,
     tx: watch::Sender<u64>,
 }
@@ -62,7 +64,8 @@ impl Job {
         let s = self.st();
         let cmd = self.argv.iter().take(3).cloned().collect::<Vec<_>>().join(" ") + if self.argv.len() > 3 { " …" } else { "" };
         json!({"id": self.id, "target": self.target, "kind": self.kind, "label": self.label, "started": self.started,
-               "ended": s.ended, "rc": s.rc, "running": s.ended.is_none(), "lines": s.seq, "meta": s.meta, "cmd": cmd})
+               "ended": s.ended, "rc": s.rc, "running": s.ended.is_none(), "lines": s.seq, "meta": s.meta, "cmd": cmd,
+               "group": self.group})
     }
 
     pub fn running(&self) -> bool {
@@ -443,6 +446,9 @@ pub fn start(target: &str, kind: &str, label: &str, argv: Vec<String>, env: Vec<
     }
     let rt = tokio::runtime::Handle::try_current().map_err(|_| fail(500, "internal error: no async runtime"))?;
     let (tx, _) = watch::channel(0u64);
+    // meta "group" + "parallel": up to that many jobs of the group together, never next to another kind of job
+    let group = meta.get("group").and_then(Value::as_str).unwrap_or("").to_string();
+    let parallel = meta.get("parallel").and_then(Value::as_u64).unwrap_or(1).max(1) as usize;
     let job = Arc::new(Job {
         id: util::rand_hex(10),
         target: target.into(),
@@ -451,13 +457,22 @@ pub fn start(target: &str, kind: &str, label: &str, argv: Vec<String>, env: Vec<
         argv,
         env,
         started: now(),
+        group: group.clone(),
         st: Mutex::new(State { meta, ..Default::default() }),
         tx,
     });
     {
         let mut all = jobs();
-        if let Some(j) = all.values().find(|j| j.target == target && j.running()) {
-            return err(409, format!("'{}' is still running on {target} (one job per target)", j.label));
+        let busy: Vec<&Arc<Job>> = all.values().filter(|j| j.target == target && j.running()).collect();
+        if let Some(j) = busy.iter().find(|j| group.is_empty() || j.group != group) {
+            return err(409, if group.is_empty() || j.group.is_empty() {
+                format!("'{}' is still running on {target} (one job per target; only hunters run side by side)", j.label)
+            } else {
+                format!("'{}' is still running on {target}: {group}s run side by side, but not next to other jobs", j.label)
+            });
+        }
+        if !group.is_empty() && busy.len() >= parallel {
+            return err(409, format!("{} {group}s are already running on {target} (max_hunters in 80-terminal/config.json)", busy.len()));
         }
         all.insert(job.id.clone(), job.clone());
         let mut old: Vec<(f64, String)> = all.values().filter_map(|j| j.st().ended.map(|e| (e, j.id.clone()))).collect();

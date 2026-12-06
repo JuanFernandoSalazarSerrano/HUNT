@@ -138,6 +138,8 @@ struct AgentBody {
     #[serde(default)]
     cls: String,
     #[serde(default)]
+    text: String,
+    #[serde(default)]
     file: String,
     #[serde(default)]
     asset: String,
@@ -205,7 +207,7 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
             let rt = tokio::runtime::Handle::current();
             return tokio::task::spawn_blocking(move || {
                 let _g = rt.enter();
-                agents::launch(&t, Launch { agent: &b.agent, cls: &b.cls, file: &b.file, asset: &b.asset, confirm: b.confirm, dry_run: b.dry_run })
+                agents::launch(&t, Launch { agent: &b.agent, cls: &b.cls, text: &b.text, file: &b.file, asset: &b.asset, confirm: b.confirm, dry_run: b.dry_run })
             })
             .await
             .map_err(|e| fail(500, format!("internal error: {e}")))?;

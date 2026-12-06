@@ -173,10 +173,11 @@ export default function Agents() {
   const pq = useQuery<Perms>({ queryKey: ["agentperms"], queryFn: () => api("/api/agents/permissions") });
   const [agent, setAgent] = useState("mapper");
   const [cls, setCls] = useState("");
+  const [text, setText] = useState("");
   const [file, setFile] = useState("");
   const [asset, setAsset] = useState("");
   const [job, setJob] = useState<any>(null);
-  const [after, setAfter] = useState<any>(null);
+  const [afters, setAfters] = useState<Record<string, any>>({});
   const [permOpen, setPermOpen] = useState(false);
   useEffect(() => {
     if (!agentPreset) return;
@@ -187,7 +188,14 @@ export default function Agents() {
   if (!cur) return <NeedSession />;
   const d = o.data;
   const p = pq.data;
-  const running = (g.data?.running || []).find((j: any) => j.target === cur);
+  const runs: any[] = (g.data?.running || []).filter((j: any) => j.target === cur);
+  const agentRuns = runs.filter((j) => j.kind === "agent");
+  const maxHunters = Number(d?.config?.max_hunters ?? 3);
+  // only hunters run side by side (req's rate limit is shared across processes); anything else runs alone
+  const blocker = runs.find((j) => agent !== "hunter" || j.group !== "hunter");
+  const busy = blocker ? `Wait for ${blocker.label} to finish: one job per program at a time (only hunters run side by side).`
+    : agent === "hunter" && runs.length >= maxHunters ? `${runs.length} hunters are running: the most at once is ${maxHunters} (max_hunters in 80-terminal/config.json).` : "";
+  const after = job ? afters[job.id] : null;
 
   /** Save the list (null = back to the defaults). Entries that hand agents a way around the rules need a yes first. */
   const save = async (lines: string[] | null): Promise<boolean> => {
@@ -219,7 +227,7 @@ export default function Agents() {
   };
 
   const launch = async () => {
-    const body = { agent, cls, file, asset };
+    const body = { agent, cls, text: cls === "custom" ? text : "", file, asset };
     try {
       const pre = await api(`/api/sessions/${cur}/agents`, { body: { ...body, dry_run: true } });
       const ok = await ask({
@@ -236,17 +244,18 @@ export default function Agents() {
       if (!ok) return;
       const before = { pending: g.data?.pending || 0, blocks: g.data?.blocks || 0 };
       const r = await api(`/api/sessions/${cur}/agents`, { body: { ...body, confirm: true } });
-      setJob(r.job); setAfter({ before }); flash(`${agent} launched`);
+      setJob(r.job); setAfters((a) => ({ ...a, [r.job.id]: { before } })); flash(`${agent} launched`);
       qc.invalidateQueries({ queryKey: ["state"] });
     } catch (e: any) { flash(e.message, true); }
   };
   const ended = async (j: any) => {
     const s = await api("/api/state").catch(() => null);
-    setJob({ ...j });
-    if (s && after) setAfter({ ...after, now: { pending: s.pending, blocks: s.blocks }, cost: j.meta?.cost_usd });
+    setJob((x: any) => (x && x.id !== j.id ? x : { ...j }));
+    if (s) setAfters((a) => (a[j.id] ? { ...a, [j.id]: { ...a[j.id], now: { pending: s.pending, blocks: s.blocks }, cost: j.meta?.cost_usd } } : a));
     qc.invalidateQueries({ queryKey: ["t", cur] }); qc.invalidateQueries({ queryKey: ["state"] });
   };
-  const needs = agent === "hunter" ? !cls : agent === "validator" || agent === "reporter" ? !file : false;
+  const kill = async (id: string) => { try { await api(`/api/jobs/${id}/kill`, { method: "POST" }); } catch (e: any) { flash(e.message, true); } };
+  const needs = agent === "hunter" ? !cls || (cls === "custom" && !text.trim()) : agent === "validator" || agent === "reporter" ? !file : false;
   const jobRefused: Refused[] = job?.meta?.refused || [];
   const last = d?.last_run;
   const lastRefused: Refused[] = !job && last?.refused?.length ? last.refused : [];
@@ -266,14 +275,28 @@ export default function Agents() {
       <div className="muted">{ABOUT[agent]}</div>
       <div className="row">
         {agent === "hunter" && <>
-          <label className="f">class<select className="in" value={cls} onChange={(e) => setCls(e.target.value)}><option value="">Pick a bug class</option>{d?.classes.map((c: string) => <option key={c}>{c}</option>)}</select></label>
+          <label className="f">class<select className="in" value={cls} onChange={(e) => setCls(e.target.value)}><option value="">Pick a bug class</option><option value="auto">Most logical bug class for this asset</option>{d?.classes.map((c: string) => <option key={c}>{c}</option>)}<option value="custom">Write…</option></select></label>
           <label className="f">hunt-list item (optional)<select className="in" value={asset} onChange={(e) => setAsset(e.target.value)}><option value="">Whole ranked list</option>{d?.hunt.map((h: string) => <option key={h}>{h}</option>)}</select></label>
         </>}
         {agent === "validator" && <label className="f">candidate<select className="in" value={file} onChange={(e) => setFile(e.target.value)}><option value="">Pick a candidate</option>{d?.candidates.map((c: string) => <option key={c} value={c}>{c.split("/").pop()}</option>)}</select></label>}
         {agent === "reporter" && <label className="f">validated finding<select className="in" value={file} onChange={(e) => setFile(e.target.value)}><option value="">Pick a validated finding</option>{d?.validated.map((c: string) => <option key={c} value={c}>{c.split("/").pop()}</option>)}</select></label>}
-        <button className="btn pri" style={{ alignSelf: "flex-end" }} disabled={needs || !!running || g.data?.stop} onClick={launch}>Review and launch</button>
-        {running && <span className="yellow" style={{ alignSelf: "flex-end" }}>Wait for {running.label} to finish: one job per program at a time.</span>}
+        <button className="btn pri" style={{ alignSelf: "flex-end" }} disabled={needs || !!busy || g.data?.stop} onClick={launch}>Review and launch</button>
+        {busy && <span className="yellow" style={{ alignSelf: "flex-end" }}>{busy}</span>}
       </div>
+      {agent === "hunter" && cls === "auto" && <div className="muted">The hunter picks one class itself, listed or not, and says which and why before it starts{asset ? "" : ". With no hunt-list item, it takes the top open item of the ranked list"}.</div>}
+      {agent === "hunter" && cls === "custom" && (
+        <label className="f">what the hunter should look for (your words go into its prompt)
+          <textarea className="in" rows={3} maxLength={600} value={text} onChange={(e) => setText(e.target.value)}
+            placeholder="e.g. check whether /export lets one user download another user's invoices" />
+          <span className="muted">{text.length}/600</span>
+        </label>
+      )}
+      {agentRuns.length > 0 && (
+        <div className="row">
+          <span className="muted">Running:</span>
+          {agentRuns.map((j) => <span key={j.id} className={"tab" + (job?.id === j.id ? " on" : "")} onClick={() => setJob(j)}>{j.label} ▶</span>)}
+        </div>
+      )}
       <PermsBox open={permOpen} setOpen={setPermOpen} p={p} save={save} />
       <RefusedNote refused={lastRefused} p={p} allow={allowNames}
         title={`Last agent run (${last?.label}${last?.ended ? ", " + ago(last.ended) + " ago" : ""})`} />
@@ -284,8 +307,9 @@ export default function Agents() {
         </div>
       )}
       <RefusedNote refused={jobRefused} p={p} allow={allowNames} title="This run" />
-      {job && <><h3>{job.label} · {job.running === false || job.ended ? `rc=${job.rc}` : "running"}{jobRefused.length > 0 && <span className="red"> · {jobRefused.length} refused</span>}</h3><JobLog key={job.id} jobId={job.id} height={360} onEnd={ended} /></>}
-      {!job && running?.kind === "agent" && <JobLog key={running.id} jobId={running.id} height={360} onEnd={ended} />}
+      {job && <><h3 className="row">{job.label} · {job.running === false || job.ended ? `rc=${job.rc}` : "running"}{jobRefused.length > 0 && <span className="red"> · {jobRefused.length} refused</span>}
+        <span className="sp" />{agentRuns.some((j) => j.id === job.id) && <button className="btn danger sm" onClick={() => kill(job.id)}>Kill {job.label}</button>}</h3><JobLog key={job.id} jobId={job.id} height={360} onEnd={ended} /></>}
+      {!job && agentRuns[0] && <JobLog key={agentRuns[0].id} jobId={agentRuns[0].id} height={360} onEnd={ended} />}
     </div>
   );
 }

@@ -42,7 +42,8 @@ export default function Recon() {
       qc.invalidateQueries({ queryKey: ["state"] }); qc.invalidateQueries({ queryKey: ["t", cur, "jobs"] });
     } catch (e: any) { flash(e.message, true); }
   };
-  const kill = async () => { if (running) { try { await api(`/api/jobs/${running.id}/kill`, { method: "POST" }); } catch (e: any) { flash(e.message, true); } } };
+  // several hunters can run at once: kill the job on screen if it's running, else the first running one
+  const kill = async () => { const k = shownJob?.running ? shownJob : running; if (k) { try { await api(`/api/jobs/${k.id}/kill`, { method: "POST" }); } catch (e: any) { flash(e.message, true); } } };
 
   return (
     <div className="col">

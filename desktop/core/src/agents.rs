@@ -16,9 +16,16 @@ fn defaults() -> Map<String, Value> {
     // commands they may run, and which files stay locked, comes from agentperms.py (AGNT → Permissions).
     // agent_direct: run the role itself (`claude --agent <role>`), not a session that then launches it.
     match json!({"claude_bin": "claude", "max_turns": 60, "agent_extra_args": ["--permission-mode", "acceptEdits"], "model": "",
-                 "agent_direct": true}) {
+                 "agent_direct": true, "max_hunters": 3}) {
         Value::Object(m) => m,
         _ => unreachable!(),
+    }
+}
+
+fn c_u64(key: &str, dflt: u64) -> u64 {
+    match config().get(key) {
+        Some(Value::Number(n)) => n.as_f64().map(|f| if f < 0.0 { 0 } else { f.trunc() as u64 }).unwrap_or(dflt),
+        _ => dflt,
     }
 }
 
@@ -106,19 +113,42 @@ pub fn permissions_put(body: &Value) -> R<Value> {
 
 /// The fixed prompt, plus the HELM sentence every run gets (the steering is in the files, never in the prompt).
 pub fn prompt_for(target: &str, agent: &str, cls: &str, file: &str, asset: &str) -> R<String> {
-    let base = base_prompt(target, agent, cls, file, asset)?;
+    prompt_with(target, agent, cls, "", file, asset)
+}
+
+/// `cls` is a class folder, "auto" (the hunter picks the most logical class) or "custom" (`text` is the human's own words)
+pub fn prompt_with(target: &str, agent: &str, cls: &str, text: &str, file: &str, asset: &str) -> R<String> {
+    let base = base_prompt(target, agent, cls, text, file, asset)?;
     Ok(format!("{base}. HELM first: read 00-hitl/HELM.md and 50-targets/{target}/HELM.md (missing or empty = skip)"))
 }
 
-fn base_prompt(target: &str, agent: &str, cls: &str, file: &str, asset: &str) -> R<String> {
+/// the human's own words for a custom hunt: one line, no control characters, at most 600 characters
+pub fn clean_text(text: &str) -> R<String> {
+    let t: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.is_empty() {
+        return err(400, "write what the hunter should look for");
+    }
+    if t.chars().count() > 600 {
+        return err(400, "keep what you write under 600 characters");
+    }
+    Ok(t)
+}
+
+fn base_prompt(target: &str, agent: &str, cls: &str, text: &str, file: &str, asset: &str) -> R<String> {
     let t = tdir(target)?;
     match agent {
         "recon" | "mapper" | "scanner" | "monitor" => Ok(format!("run {agent} on {target}")),
         "hunter" => {
-            if !classes().iter().any(|c| c == cls) {
-                return err(400, "pick a vuln class");
-            }
-            let mut pr = format!("run hunter on {target}, class {cls}");
+            let mut pr = match cls {
+                "auto" => format!(
+                    "run hunter on {target}, class: pick the most logical bug class for {} yourself (a folder of \
+                     10-tools/05-vuln-classes/ or any other class). One class only: name it and say why before you start",
+                    if asset.is_empty() { "the top open item of the ranked hunt list" } else { "this hunt-list item" }),
+                "custom" => format!("run hunter on {target}, class as the human wrote it: \"{}\"", clean_text(text)?),
+                _ if classes().iter().any(|c| c == cls) => format!("run hunter on {target}, class {cls}"),
+                _ => return err(400, "pick a vuln class"),
+            };
             if !asset.is_empty() {
                 if !hunt_assets(target)?.iter().any(|(a, _)| a == asset) {
                     return err(400, "asset must be a row of the hunt list");
@@ -173,6 +203,7 @@ pub fn argv_for(agent: &str, prompt: &str) -> R<Vec<String>> {
 pub struct Launch<'a> {
     pub agent: &'a str,
     pub cls: &'a str,
+    pub text: &'a str,
     pub file: &'a str,
     pub asset: &'a str,
     pub confirm: bool,
@@ -180,7 +211,7 @@ pub struct Launch<'a> {
 }
 
 pub fn launch(target: &str, l: Launch) -> R<Value> {
-    let prompt = prompt_for(target, l.agent, l.cls, l.file, l.asset)?;
+    let prompt = prompt_with(target, l.agent, l.cls, l.text, l.file, l.asset)?;
     let argv = argv_for(l.agent, &prompt)?;
     let cost = cost_table()?.get(l.agent).cloned().unwrap_or(json!("?"));
     if l.dry_run || !l.confirm {
@@ -195,6 +226,12 @@ pub fn launch(target: &str, l: Launch) -> R<Value> {
     let mut meta = Map::new();
     meta.insert("prompt".into(), json!(prompt));
     meta.insert("cost_class".into(), cost);
+    if l.agent == "hunter" {
+        // hunters may run side by side: req's rate limit is shared across processes, so together they keep the program's rate
+        let max = c_u64("max_hunters", 3).clamp(1, 10);
+        meta.insert("group".into(), json!("hunter"));
+        meta.insert("parallel".into(), json!(max));
+    }
     // the role files ask for hunter-<class>: set it here, because Claude Code refuses `REQ_AGENT=… req …` headless
     let who = if l.agent == "hunter" && !l.cls.is_empty() { format!("hunter-{}", l.cls) } else { l.agent.to_string() };
     let j = jobs::start(target, "agent", &label, argv, vec![("REQ_AGENT".into(), who)], meta)?;

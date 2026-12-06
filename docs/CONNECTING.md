@@ -125,7 +125,8 @@ Environment variables:
 
 `config.json`: `claude_bin` (the `claude` command), `max_turns`, `model` (empty = Claude Code's default),
 `agent_extra_args` (default `--permission-mode acceptEdits`), `agent_allow` (what AGNT agents may run without asking; edit it
-in AGNT → Permissions; missing = the defaults), `agent_direct` (default `true`: `claude --agent <role>`), `watch_apps` (apps PRXY only watches, such as Burp
+in AGNT → Permissions; missing = the defaults), `agent_direct` (default `true`: `claude --agent <role>`), `max_hunters` (hunters that may run side by side on one program,
+default 3, 1 to 10), `watch_apps` (apps PRXY only watches, such as Burp
 and Caido: a process name pattern and a port), and for ASK `ask_model` (empty = Claude Code's default), `ask_effort`
 (default `low`) and `ask_history_turns` (earlier questions and answers sent along, default 6).
 

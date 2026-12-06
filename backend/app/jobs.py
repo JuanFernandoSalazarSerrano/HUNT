@@ -43,7 +43,8 @@ class Job:
     def public(self) -> dict:
         return {"id": self.id, "target": self.target, "kind": self.kind, "label": self.label,
                 "started": self.started, "ended": self.ended, "rc": self.rc, "running": self.ended is None,
-                "lines": self.seq, "meta": self.meta, "cmd": " ".join(self.argv[:3]) + (" …" if len(self.argv) > 3 else "")}
+                "lines": self.seq, "meta": self.meta, "cmd": " ".join(self.argv[:3]) + (" …" if len(self.argv) > 3 else ""),
+                "group": self.meta.get("group", "")}
 
 
 JOBS: dict[str, Job] = {}
@@ -227,8 +228,15 @@ def start(target: str, kind: str, label: str, argv: list[str], env: dict | None 
     tdir(target)
     if STOP.exists():
         raise HTTPException(423, "00-hitl/STOP exists: active work is halted. Release STOP first.")
-    if (j := running_for(target)):
-        raise HTTPException(409, f"'{j.label}' is still running on {target} (one job per target)")
+    # meta "group" + "parallel": up to that many jobs of the group together, never next to another kind of job
+    group = (meta or {}).get("group", "")
+    busy = [j for j in JOBS.values() if j.target == target and j.ended is None]
+    if (j := next((j for j in busy if not group or j.meta.get("group", "") != group), None)):
+        if not group or not j.meta.get("group"):
+            raise HTTPException(409, f"'{j.label}' is still running on {target} (one job per target; only hunters run side by side)")
+        raise HTTPException(409, f"'{j.label}' is still running on {target}: {group}s run side by side, but not next to other jobs")
+    if group and len(busy) >= max(1, int((meta or {}).get("parallel", 1))):
+        raise HTTPException(409, f"{len(busy)} {group}s are already running on {target} (max_hunters in 80-terminal/config.json)")
     job = Job(id=uuid.uuid4().hex[:10], target=target, kind=kind, label=label, argv=argv, env=env or {}, meta=meta or {})
     loop = asyncio.get_running_loop()      # raises before registering if called outside the event loop
     JOBS[job.id] = job

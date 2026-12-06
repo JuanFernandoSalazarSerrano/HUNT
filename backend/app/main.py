@@ -471,6 +471,7 @@ def agent_opts(t: str):
 class AgentBody(BaseModel):
     agent: str
     cls: str = ""
+    text: str = ""
     file: str = ""
     asset: str = ""
     confirm: bool = False
@@ -479,7 +480,7 @@ class AgentBody(BaseModel):
 
 @app.post("/api/sessions/{t}/agents")
 async def agent_launch(t: str, b: AgentBody):
-    return agents.launch(t, b.agent, b.cls, b.file, b.asset, b.confirm, b.dry_run)
+    return agents.launch(t, b.agent, b.cls, b.file, b.asset, b.confirm, b.dry_run, b.text)
 
 
 @app.get("/api/agents/permissions")
