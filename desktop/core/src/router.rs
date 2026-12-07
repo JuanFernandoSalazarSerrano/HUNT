@@ -123,6 +123,8 @@ struct DecideBody {
     expires_h: i64,
     #[serde(default)]
     reason: String,
+    #[serde(default)]
+    replace: bool,
 }
 #[derive(Deserialize)]
 struct PipeBody {
@@ -318,7 +320,7 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
             ("GET", ["api", "hitl", bx, name]) => hitl::get(bx, name),
             ("POST", ["api", "hitl", "decide"]) => {
                 let b: DecideBody = body(&b)?;
-                hitl::decide(&b.name, &b.decision, &b.conditions, b.expires_h, &b.reason)
+                hitl::decide(&b.name, &b.decision, &b.conditions, b.expires_h, &b.reason, b.replace)
             }
             ("GET", ["api", "sessions", t, "agents"]) => agents::options(t),
             ("GET", ["api", "agents", "permissions"]) => agents::permissions(),

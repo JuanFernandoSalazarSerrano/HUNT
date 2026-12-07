@@ -424,11 +424,12 @@ class DecideBody(BaseModel):
     conditions: str = ""
     expires_h: int = 24
     reason: str = ""
+    replace: bool = False
 
 
 @app.post("/api/hitl/decide")
 def hitl_decide(b: DecideBody):
-    return hitl.decide(b.name, b.decision, b.conditions, b.expires_h, b.reason)
+    return hitl.decide(b.name, b.decision, b.conditions, b.expires_h, b.reason, b.replace)
 
 
 # ---------------- jobs ----------------

@@ -778,6 +778,8 @@ After creating, HUNT reads the files back through the same code the guardrails u
 <li>The right side shows the selected file in full. For a pending request: a <b>Conditions</b> field, an <b>expires</b> field in hours (24 by default), <b>Approve (A)</b> and <b>Reject (R)</b>. Both ask for confirmation; reject requires a reason, which the agent reads before proposing something else.</li>
 <li>For a <b>question</b>, type your answer in the Conditions field and approve: HUNT writes it into the file's Decision section. Reject with a reason to say no.</li>
 <li>Action requests carry a reminder that they send attack traffic. Read the exact command, the host list and the request count before approving.</li>
+<li><b>being written</b> on a card: the agent created the request and is still filling in the template. Approve and Reject wait until it's filled in (the card updates by itself). <code>req</code> also refuses a blank template as an approval.</li>
+<li><b>decided before</b> on a card: a file with the same name is already in <code>approved/</code> or <code>rejected/</code>, usually because it was decided while still blank and the agent then wrote the full request. Your decision replaces the earlier one, which moves to <code>00-hitl/.superseded/</code>, so <code>req</code> and the agents stop using it.</li>
 <li>The <kbd>A</kbd> and <kbd>R</kbd> keys work only in the focused HITL pane and never while you type in a field, so a stray key elsewhere can't approve anything.</li>
 </ul>
 

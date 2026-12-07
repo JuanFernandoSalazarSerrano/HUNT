@@ -681,3 +681,41 @@ async fn agnt() {
     let _ = br.wait();
     println!("AGNT ok");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn hitl_redecide() {
+    // approved while the agent was still writing it: the blank template can't be decided, and the filled-in version
+    // that reappears in pending/ under the same name replaces the earlier decision (kept in .superseded/)
+    let r = root();
+    let h = r.join("00-hitl");
+    let name = "20261206-144712_acme_action_redecide-test.md";
+    let tpl = std::fs::read_to_string(h.join("templates/action.md")).unwrap();
+    std::fs::write(h.join("pending").join(name), &tpl).unwrap();
+    let l = ok("GET", "/api/hitl?target=acme", Value::Null).await;
+    let it = l["pending"].as_array().unwrap().iter().find(|i| i["name"] == name).unwrap().clone();
+    assert_eq!((it["blank"].clone(), it["decided"].clone()), (json!(true), json!([])), "{it}");
+    let d = json!({"name": name, "decision": "approve"});
+    refused("POST", "/api/hitl/decide", d.clone(), 409, "still the blank template").await;
+    refused("POST", "/api/hitl/decide", json!({"name": name, "decision": "reject", "reason": "x"}), 409, "blank template").await;
+    // the earlier, blank decision (made by an older HUNT) and the filled-in request under the same name
+    std::fs::rename(h.join("pending").join(name), h.join("approved").join(name)).unwrap();
+    let filled = tpl.replace("<one-line summary>", "3 GETs on /x").replace("<command exactly as it will run", "req acme https://acme.example/x");
+    std::fs::write(h.join("pending").join(name), &filled).unwrap();
+    let l = ok("GET", "/api/hitl?target=acme", Value::Null).await;
+    let it = l["pending"].as_array().unwrap().iter().find(|i| i["name"] == name).unwrap().clone();
+    assert_eq!((it["blank"].clone(), it["decided"].clone()), (json!(false), json!(["approved"])), "{it}");
+    refused("POST", "/api/hitl/decide", d, 409, "replace it to decide this version").await;
+    let res = ok("POST", "/api/hitl/decide", json!({"name": name, "decision": "approve", "replace": true})).await;
+    assert_eq!(res["to"], format!("00-hitl/approved/{name}"));
+    let now = std::fs::read_to_string(h.join("approved").join(name)).unwrap();
+    assert!(now.contains("3 GETs on /x") && now.contains("- Decision: approved"), "{now}");
+    let kept: Vec<_> = std::fs::read_dir(h.join(".superseded")).unwrap().flatten().map(|e| e.file_name().into_string().unwrap())
+        .filter(|n| n.starts_with("20261206-144712_acme_action_redecide-test_approved_")).collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(!h.join("pending").join(name).exists());
+    for k in kept {
+        std::fs::remove_file(h.join(".superseded").join(k)).unwrap();
+    }
+    std::fs::remove_file(h.join("approved").join(name)).unwrap();
+}

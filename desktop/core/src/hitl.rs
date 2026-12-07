@@ -12,6 +12,17 @@ use std::path::Path;
 
 pub const BOXES: &[&str] = &["pending", "approved", "rejected"];
 
+/// Still the untouched template (the agent created it with hitl-request.sh and is filling it in): there is nothing to
+/// decide yet. Same rule as req's, which refuses such a file as an approval.
+pub fn blank(txt: &str) -> bool {
+    crate::re!(r"(?m)^# (?:Action request|Finding review|Question): <[^>\n]*>\s*$|<command exactly as it will run").is_match(txt)
+}
+
+/// The boxes that already hold a decided file with this name (an earlier version of the same request).
+fn decided_as(name: &str) -> Vec<&'static str> {
+    ["approved", "rejected"].into_iter().filter(|b| p().hitl.join(b).join(name).is_file()).collect()
+}
+
 pub fn item(bx: &str, f: &Path) -> Map<String, Value> {
     let name = util::file_name(f);
     let m = hitl_fn_re().captures(&name);
@@ -36,6 +47,10 @@ pub fn item(bx: &str, f: &Path) -> Map<String, Value> {
     o.insert("ctime".into(), json!(ctime));
     o.insert("expired".into(), json!(bx == "approved" && now() - ctime > hours as f64 * 3600.0));
     o.insert("expires_h".into(), json!(hours));
+    if bx == "pending" {
+        o.insert("blank".into(), json!(blank(&txt)));
+        o.insert("decided".into(), json!(decided_as(&name)));
+    }
     o
 }
 
@@ -75,7 +90,7 @@ pub fn get(bx: &str, name: &str) -> R<Value> {
     Ok(Value::Object(o))
 }
 
-pub fn decide(name: &str, decision: &str, conditions: &str, expires_h: i64, reason: &str) -> R<Value> {
+pub fn decide(name: &str, decision: &str, conditions: &str, expires_h: i64, reason: &str, replace: bool) -> R<Value> {
     if decision != "approve" && decision != "reject" {
         return err(400, "decision must be approve / reject");
     }
@@ -88,6 +103,14 @@ pub fn decide(name: &str, decision: &str, conditions: &str, expires_h: i64, reas
     }
     let expires_h = (if expires_h == 0 { 24 } else { expires_h }).clamp(1, 24 * 14);
     let mut txt = read_text(&src, 2_000_000);
+    if blank(&txt) {
+        return err(409, "this request is still the blank template: the agent is writing it. Wait until it's filled in, then decide");
+    }
+    let fname = util::file_name(&src);
+    let earlier = decided_as(&fname);
+    if !earlier.is_empty() && !replace {
+        return err(409, format!("an earlier decision with this name is in 00-hitl/{}/: replace it to decide this version", earlier.join("/ and 00-hitl/")));
+    }
     let label = if decision == "approve" {
         if conditions.trim().is_empty() { "approved" } else { "approved with changes" }
     } else {
@@ -115,16 +138,21 @@ pub fn decide(name: &str, decision: &str, conditions: &str, expires_h: i64, reas
     if !dst_dir.is_dir() {
         fs::create_dir(&dst_dir).or500()?;
     }
-    let fname = util::file_name(&src);
     let dst = dst_dir.join(&fname);
-    if dst.exists() {
-        return err(409, "a file with that name was already decided");
+    // the earlier decision leaves approved/ and rejected/ (req and agents only trust those), kept in .superseded/
+    let old: Vec<String> = earlier.iter().map(|b| format!("{b}/")).collect();
+    for b in &earlier {
+        let keep = p().hitl.join(".superseded");
+        fs::create_dir_all(&keep).or500()?;
+        let to = keep.join(format!("{}_{}_{}.md", util::stem(&src), b, util::today("%Y%m%d-%H%M%S")));
+        fs::rename(p().hitl.join(b).join(&fname), to).or500()?;
     }
     fs::write(&src, &txt).or500()?;
     fs::rename(&src, &dst).or500()?; // rename sets ctime = now → the 24h approval clock starts here
     if let Some(m) = hitl_fn_re().captures(name) {
         let tail = if cond.is_empty() { String::new() } else { format!(": {}", util::take_chars(&cond, 80)) };
-        event(&m[2], &format!("{label} HITL {} '{}'{tail}", &m[3], &m[4]));
+        let sup = if old.is_empty() { String::new() } else { format!(" (replaced the earlier decision in {})", old.join(", ")) };
+        event(&m[2], &format!("{label} HITL {} '{}'{tail}{sup}", &m[3], &m[4]));
     }
     Ok(json!({"ok": true, "to": format!("00-hitl/{}/{fname}", util::file_name(&dst_dir))}))
 }

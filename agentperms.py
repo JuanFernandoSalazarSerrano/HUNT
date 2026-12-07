@@ -521,6 +521,22 @@ def asks() -> list[dict]:
     return sorted(out, key=lambda r: r.get("asked", 0))
 
 
+# Values that look like secrets, hidden before a command goes into session.json (the ask box still shows it all:
+# the human must see what they approve). Key-shaped names with "=" or ":", then token formats that need no name.
+_SECRET_KV = re.compile(r"(?i)\b([\w.-]*(?:secret|passw(?:or)?d|passwd|pwd|token|api[_-]?key|access[_-]?key(?:[_-]?id)?|"
+                        r"private[_-]?key|client[_-]?key|credential|session[_-]?id|cookie)[\w.-]*['\"]?\s*[=:]\s*['\"]?)"
+                        r"([^\s'\"&;,\\|)]{3,})")
+_SECRET_RAW = re.compile(r"\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bsk-[A-Za-z0-9_-]{20,}|"
+                         r"\bxox[abpr]-[\w-]{10,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|(?i:\bbearer\s+)[\w.~+/=-]{8,}|"
+                         r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+
+
+def mask(text: str) -> str:
+    """Hide what looks like a secret: `aws_secret_access_key = abc…` → `aws_secret_access_key = ***`."""
+    text = _SECRET_KV.sub(lambda m: m.group(1) + "***", text)
+    return _SECRET_RAW.sub(lambda m: m.group(0)[:7] + "***" if m.group(0).lower().startswith("bearer") else "***", text)
+
+
 def answer(payload: dict, hunts: Path | None) -> dict:
     rid = str(payload.get("id") or "")
     decision = payload.get("decision")
@@ -542,7 +558,8 @@ def answer(payload: dict, hunts: Path | None) -> dict:
     tmp = ASKS / f".{rid}.answer.part"
     tmp.write_text(json.dumps({"id": rid, "decision": decision, "message": msg}))
     os.replace(tmp, ASKS / f"{rid}.answer.json")
-    short = rec["what"] if len(rec["what"]) <= 90 else rec["what"][:89] + "…"
+    what = mask(rec["what"])
+    short = what if len(what) <= 90 else what[:89] + "…"
     verb = {"once": "allowed once", "always": "allowed (always)", "deny": "refused"}[decision]
     return {"ok": True, "id": rid, "target": rec.get("target", ""), "job": rec.get("job", ""), "ppid": rec.get("ppid"),
             "event": f"{verb}: {rec.get('agent') or 'agent'} {rec['tool']} `{short}`" + (f" ({msg})" if msg else "")}
