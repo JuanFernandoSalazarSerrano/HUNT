@@ -189,6 +189,7 @@ fn fmt_event(e: &Map<String, Value>, meta: &mut Map<String, Value>) -> Option<Ve
                             Some(_) => return None,
                         };
                         if !text.trim().is_empty() {
+                            note_limit(text, meta);
                             out.extend(splitlines(text.trim_end()).into_iter().map(String::from));
                         }
                     }
@@ -215,6 +216,7 @@ fn fmt_event(e: &Map<String, Value>, meta: &mut Map<String, Value>) -> Option<Ve
             meta.insert("result_subtype".into(), g("subtype").clone());
             out.push(format!("■ result: {} · turns {} · ${:.4}", py_str(g("subtype")), py_str(g("num_turns")), cost.unwrap_or(0.0)));
             if truthy(g("result")) {
+                note_limit(&py_str(g("result")), meta);
                 out.push(String::new());
                 out.extend(splitlines(&py_str(g("result"))).into_iter().map(String::from));
             }
@@ -244,12 +246,31 @@ fn fmt_event(e: &Map<String, Value>, meta: &mut Map<String, Value>) -> Option<Ve
         }
         Some("system") if g("subtype").as_str() == Some("init") => {
             let sid = py_str(util::or(e.get("session_id"), &json!("")));
+            if !sid.is_empty() {
+                meta.insert("session_id".into(), json!(sid)); // AGNT → Continue resumes this conversation
+            }
             let model = e.get("model").map(py_str).unwrap_or_else(|| "?".into());
             out.push(format!("■ claude session {} · model {model}", util::take_chars(&sid, 8)));
         }
         _ => {}
     }
     Some(out)
+}
+
+/// Claude Code's words when the human's plan ran out ("You've hit your 5-hour limit · resets 7:20pm (…)"): kept as
+/// meta.limit, so the run shows as stopped by the limit, with AGNT's Continue, not as an ordinary failure.
+pub fn limit_line(text: &str) -> Option<String> {
+    // a line that starts with it, so an agent quoting a target's "you have reached your request limit" mid-sentence doesn't count
+    let re = crate::re!(r"(?i)^(?:you've|you have) (?:hit|reached) your [^\n]{0,60}limit|^claude(?: ai)? usage limit reached|^(?:you're|you are) out of (?:extra )?usage");
+    text.lines().map(str::trim).find(|l| re.is_match(l)).map(|l| util::take_chars(l, 200))
+}
+
+fn note_limit(text: &str, meta: &mut Map<String, Value>) {
+    if !meta.contains_key("limit") {
+        if let Some(l) = limit_line(text) {
+            meta.insert("limit".into(), json!(l));
+        }
+    }
 }
 
 /// Claude Code's words when a permission rule (or the lack of one) stopped a tool call.
@@ -362,6 +383,11 @@ async fn run(job: Arc<Job>) {
         tail.abort();
     }
     let end = now();
+    let limit = job.st().meta.get("limit").map(py_str);
+    if let Some(l) = &limit {
+        job.emit(format!("■ stopped by your usage limit ({l}). Once it resets, press Continue in AGNT: the agent resumes \
+                          this same conversation and looks at the current state first."));
+    }
     job.emit(format!("■ finished rc={rc} {} · {}s", meaning(rc), (end - job.started) as i64));
     // only now: a viewer's stream ends once the job has ended AND it has every line, the last one included
     {
@@ -388,7 +414,8 @@ async fn run(job: Arc<Job>) {
     let cost = util::num(job.st().meta.get("cost_usd")).map(|c| format!(" (${c:.3})")).unwrap_or_default();
     let refused = job.st().meta.get("refused").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
     let refused = if refused > 0 { format!(" · {refused} refused") } else { String::new() };
-    event(&job.target, &format!("{} {} finished rc={rc}{cost}{refused}", job.kind, job.label));
+    let lim = if job.st().meta.contains_key("limit") { " · usage limit" } else { "" };
+    event(&job.target, &format!("{} {} finished rc={rc}{cost}{refused}{lim}", job.kind, job.label));
 }
 
 type Spawned = (tokio::process::Child, tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>);
@@ -643,6 +670,16 @@ mod tests {
         assert_eq!(fmt_stream_json("[1]", &mut m), vec!["[1]"]);
         let a = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hi\nthere \n"},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}"#;
         assert_eq!(fmt_stream_json(a, &mut m), vec!["hi", "there", "→ Bash: ls"]);
+        // the human's plan ran out: meta.limit (first line only), and the init event's session id for AGNT's Continue
+        let mut lm = Map::new();
+        fmt_stream_json(r#"{"type":"system","subtype":"init","session_id":"11111111-2222-4333-8444-555555555555","model":"m"}"#, &mut lm);
+        fmt_stream_json(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"ok\nYou've hit your 5-hour limit · resets 7:20pm (America/New_York)"}]}}"#, &mut lm);
+        fmt_stream_json(r#"{"type":"result","subtype":"success","result":"Claude AI usage limit reached|1700000000"}"#, &mut lm);
+        assert_eq!(lm["limit"], "You've hit your 5-hour limit · resets 7:20pm (America/New_York)");
+        assert_eq!(lm["session_id"], "11111111-2222-4333-8444-555555555555");
+        assert_eq!(limit_line("Claude AI usage limit reached|1700000000").as_deref(), Some("Claude AI usage limit reached|1700000000"));
+        assert_eq!(limit_line("the rate limit of the program is 5/s"), None);
+        assert_eq!(limit_line("The API answered: you have reached your request limit"), None);
         let r = r#"{"type":"result","subtype":"success","num_turns":3,"total_cost_usd":0.25,"result":"done"}"#;
         assert_eq!(fmt_stream_json(r, &mut m), vec!["■ result: success · turns 3 · $0.2500", "", "done"]);
         assert_eq!(m.get("cost_usd"), Some(&json!(0.25)));

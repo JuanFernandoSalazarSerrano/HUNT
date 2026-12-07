@@ -101,6 +101,22 @@ def _fmt_stream_json(line: str, job: Job) -> list[str]:
         return [line[:2000]]
 
 
+# a line that starts with it, so an agent quoting a target's "you have reached your request limit" mid-sentence doesn't count
+LIMIT_RE = re.compile(r"(?i)^(?:you've|you have) (?:hit|reached) your [^\n]{0,60}limit|^claude(?: ai)? usage limit reached|"
+                      r"^(?:you're|you are) out of (?:extra )?usage")
+
+
+def limit_line(text: str) -> str | None:
+    """Claude Code's words when the human's plan ran out ("You've hit your 5-hour limit · resets 7:20pm (…)"): kept as
+    meta.limit, so the run shows as stopped by the limit, with AGNT's Continue, not as an ordinary failure."""
+    return next((l.strip()[:200] for l in text.splitlines() if LIMIT_RE.search(l.strip())), None)
+
+
+def _note_limit(text: str, job: Job) -> None:
+    if "limit" not in job.meta and (l := limit_line(text)):
+        job.meta["limit"] = l
+
+
 def _fmt_event(e: dict, job: Job) -> list[str]:
     out = []
     t = e.get("type")
@@ -109,6 +125,7 @@ def _fmt_event(e: dict, job: Job) -> list[str]:
             if not isinstance(c, dict):
                 continue
             if c.get("type") == "text" and c.get("text", "").strip():
+                _note_limit(c["text"], job)
                 out += c["text"].rstrip().splitlines()
             elif c.get("type") == "tool_use":
                 inp = c.get("input") if isinstance(c.get("input"), dict) else {}
@@ -120,6 +137,7 @@ def _fmt_event(e: dict, job: Job) -> list[str]:
         job.meta.update(cost_usd=cost, turns=e.get("num_turns"), usage=e.get("usage"), result_subtype=e.get("subtype"))
         out.append(f"■ result: {e.get('subtype')} · turns {e.get('num_turns')} · ${cost or 0:.4f}")
         if e.get("result"):
+            _note_limit(str(e["result"]), job)
             out += ["", *str(e["result"]).splitlines()]
         if isinstance(e.get("permission_denials"), list):
             out += _refusals(e["permission_denials"], job)
@@ -134,6 +152,8 @@ def _fmt_event(e: dict, job: Job) -> list[str]:
             if is_refusal(txt if isinstance(txt, str) else ""):
                 out.append("  ✗ refused: you said no, nobody answered in time, or a locked file")
     elif t == "system" and e.get("subtype") == "init":
+        if e.get("session_id"):
+            job.meta["session_id"] = str(e["session_id"])     # AGNT → Continue resumes this conversation
         out.append(f"■ claude session {str(e.get('session_id') or '')[:8]} · model {e.get('model', '?')}")
     return out
 
@@ -208,6 +228,9 @@ async def _run(job: Job) -> None:
     end = time.time()
     meaning = {0: "ok", 2: "refused (see summary)", 3: "STOP active: halted", 124: "timed out", -15: "killed",
                -9: "killed"}.get(job.rc, "")
+    if job.meta.get("limit"):
+        emit(job, f"■ stopped by your usage limit ({job.meta['limit']}). Once it resets, press Continue in AGNT: the agent "
+                  "resumes this same conversation and looks at the current state first.")
     emit(job, f"■ finished rc={job.rc} {meaning} · {int(end - job.started)}s")
     # only now: a viewer's stream closes once the job has ended AND it has every line, the last one included
     job.ended = end
@@ -223,7 +246,7 @@ async def _run(job: Job) -> None:
     refused = len(job.meta.get("refused") or [])
     event(job.target, f"{job.kind} {job.label} finished rc={job.rc}"
           + (f" (${job.meta['cost_usd']:.3f})" if isinstance(job.meta.get("cost_usd"), (int, float)) else "")
-          + (f" · {refused} refused" if refused else ""))
+          + (f" · {refused} refused" if refused else "") + (" · usage limit" if job.meta.get("limit") else ""))
 
 
 def start(target: str, kind: str, label: str, argv: list[str], env: dict | None = None, meta: dict | None = None) -> Job:

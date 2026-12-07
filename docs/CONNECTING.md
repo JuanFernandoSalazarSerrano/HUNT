@@ -59,6 +59,7 @@ Missing pieces don't stop the window from opening; the screen that needs them sh
 | `10-tools/06-proxy/**/proxy.json`, `10-tools/07-oob-callbacks/**/proxy.json` | the helper proxies and the OOB listener HUNT may start | PRXY |
 | `10-tools/05-vuln-classes/<class>/` | the bug classes offered for a hunter run | AGNT |
 | `.claude/agents/`, `CLAUDE.md`, `AGENTS.md` | AGNT runs `claude -p --agent <role>` in the workspace root, so Claude Code loads them | AGNT |
+| `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`) | read only: AGNT's **Continue** checks that a run's conversation still exists before `claude -p … --resume <session>` | AGNT |
 | `80-terminal/permbridge.py` | every AGNT run's permission tool (`--permission-prompt-tool`): questions in `80-terminal/.run/asks/`, answered in AGNT (`GET /api/agents/asks`, `POST /api/agents/asks/<id>`) | AGNT, status bar |
 | `80-terminal/agentperms.py` | the flags every AGNT run gets: `--add-dir` (the Hunts folder), the headless note, `--allowedTools` from `config.json` → `agent_allow` (or the defaults), the fixed `--disallowedTools` locks; `show`/`set` behind AGNT → Permissions (`GET`/`PUT /api/agents/permissions`, old versions in `80-terminal/.config-history/`) | AGNT |
 | `40-agents/validator-ledger.csv` | records your outcome when you move a finding | FIND |

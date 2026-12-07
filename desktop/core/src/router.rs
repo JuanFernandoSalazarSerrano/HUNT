@@ -136,7 +136,11 @@ struct PipeBody {
 }
 #[derive(Deserialize)]
 struct AgentBody {
+    #[serde(default)]
     agent: String,
+    /// a finished agent run's job id: Continue it (resume its conversation) instead of a new launch
+    #[serde(default)]
+    resume: String,
     #[serde(default)]
     cls: String,
     #[serde(default)]
@@ -209,6 +213,9 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
             let rt = tokio::runtime::Handle::current();
             return tokio::task::spawn_blocking(move || {
                 let _g = rt.enter();
+                if !b.resume.is_empty() {
+                    return agents::resume(&t, &b.resume, b.confirm, b.dry_run);
+                }
                 agents::launch(&t, Launch { agent: &b.agent, cls: &b.cls, text: &b.text, file: &b.file, asset: &b.asset, confirm: b.confirm, dry_run: b.dry_run })
             })
             .await

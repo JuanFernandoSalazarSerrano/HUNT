@@ -100,9 +100,131 @@ pub fn last_run(t: &std::path::Path) -> Value {
         }
         let meta = j.get("meta").cloned().unwrap_or(Value::Null);
         return json!({"id": j.get("id"), "label": j.get("label"), "ended": j.get("ended"), "rc": j.get("rc"),
-                      "cost_usd": meta.get("cost_usd"), "refused": meta.get("refused").cloned().unwrap_or(json!([]))});
+                      "cost_usd": meta.get("cost_usd"), "refused": meta.get("refused").cloned().unwrap_or(json!([])),
+                      "limit": limit_of(t, &j), "session_id": session_of(t, &j)});
     }
     Value::Null
+}
+
+/// A finished agent run on this target (logs/terminal-jobs.jsonl), by job id.
+fn run_record(t: &std::path::Path, id: &str) -> Option<Map<String, Value>> {
+    let text = fs::read_to_string(t.join("logs/terminal-jobs.jsonl")).ok()?;
+    text.lines().rev().find_map(|l| match serde_json::from_str::<Value>(l) {
+        Ok(Value::Object(j)) if j.get("id").and_then(Value::as_str) == Some(id) && j.get("kind").and_then(Value::as_str) == Some("agent") => Some(j),
+        _ => None,
+    })
+}
+
+/// Where Claude Code keeps its conversations (one folder per working directory).
+fn claude_projects() -> std::path::PathBuf {
+    match std::env::var_os("CLAUDE_CONFIG_DIR") {
+        Some(d) if !d.is_empty() => std::path::PathBuf::from(d).join("projects"),
+        _ => std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude/projects"),
+    }
+}
+
+/// The conversation files Claude Code still keeps whose id starts with `prefix`.
+fn sessions_like(prefix: &str) -> Vec<String> {
+    let mut ids: Vec<String> = fs::read_dir(claude_projects())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flat_map(|d| util::glob(&d.path(), &format!("{prefix}*.jsonl")))
+        .map(|f| util::stem(&f))
+        .filter(|s| crate::re!(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").is_match(s))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// The run's saved log (logs/terminal-job_<started>_<label>.log), named the way jobs.rs names it.
+fn run_log(t: &std::path::Path, j: &Map<String, Value>) -> Option<String> {
+    let started = j.get("started").and_then(Value::as_f64)?;
+    let label = j.get("label").and_then(Value::as_str).unwrap_or("").to_lowercase();
+    let slug = util::take_chars(&crate::re!(r"[^a-z0-9-]").replace_all(&label, "-"), 40);
+    fs::read_to_string(t.join(format!("logs/terminal-job_{}_{slug}.log", util::local_fmt(started, "%Y%m%d-%H%M%S")))).ok()
+}
+
+/// The usage-limit message that stopped the run, if one did (meta.limit; older runs: their saved log).
+fn limit_of(t: &std::path::Path, j: &Map<String, Value>) -> Option<String> {
+    let m = j.get("meta").and_then(|m| m.get("limit")).and_then(Value::as_str).map(String::from);
+    m.or_else(|| jobs::limit_line(&run_log(t, j)?))
+}
+
+/// The run's Claude conversation, if Claude Code still keeps it: meta.session_id, or for runs from before HUNT saved
+/// it, the 8-character prefix its saved log shows ("■ claude session 1a2b3c4d"), when exactly one conversation matches.
+fn session_of(t: &std::path::Path, j: &Map<String, Value>) -> Option<String> {
+    let sid = j.get("meta").and_then(|m| m.get("session_id")).and_then(Value::as_str).map(String::from);
+    let sid = sid.or_else(|| {
+        let log = run_log(t, j)?;
+        let pre = crate::re!(r"■ claude session ([0-9a-f]{8}) ").captures(&log)?[1].to_string();
+        let all = sessions_like(&pre);
+        if all.len() == 1 { all.into_iter().next() } else { None }
+    })?;
+    let ok = crate::re!(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").is_match(&sid);
+    (ok && sessions_like(&sid).contains(&sid)).then_some(sid)
+}
+
+/// What a continued run is told: the task is already in the conversation; time has passed, so look before acting.
+pub fn continue_prompt(target: &str, why: &str) -> String {
+    format!("Continue your previous run on {target}: {why}. Time has passed and the human may have acted since, so look at \
+             the current state first: 00-hitl/STOP, 00-hitl/HELM.md and 50-targets/{target}/HELM.md, your requests in \
+             00-hitl/pending/, approved/ and rejected/, the files you were writing, and 50-targets/{target}/logs/agent-actions.log \
+             for what you already sent. Don't redo finished steps or resend logged requests. Then carry on exactly where you \
+             left off, and end with the final report you were going to write.")
+}
+
+/// AGNT → Continue: resume a finished agent run's own conversation (`claude -p … --resume <session>`), with the same
+/// role, the current permissions and a prompt that makes it re-check the state first.
+pub fn resume(target: &str, id: &str, confirm: bool, dry_run: bool) -> R<Value> {
+    let t = tdir(target)?;
+    let Some(rec) = run_record(&t, id) else { return err(404, "no finished agent run with that id on this target") };
+    let label = rec.get("label").and_then(Value::as_str).unwrap_or("").to_string();
+    let meta = rec.get("meta").cloned().unwrap_or(Value::Null);
+    let base = label.trim_end_matches(" (continued)");
+    let (agent, cls) = match (meta.get("agent").and_then(Value::as_str), meta.get("cls").and_then(Value::as_str)) {
+        (Some(a), c) => (a.to_string(), c.unwrap_or("").to_string()),
+        _ => base.split_once(' ').map(|(a, c)| (a.to_string(), c.to_string())).unwrap_or((base.to_string(), String::new())),
+    };
+    if !AGENTS.contains(&agent.as_str()) {
+        return err(400, format!("can't tell which agent run {id} was"));
+    }
+    let Some(sid) = session_of(&t, &rec) else {
+        return err(409, "Claude Code no longer keeps that run's conversation (or HUNT never saw its id): launch a new run instead");
+    };
+    let why = match (limit_of(&t, &rec).as_deref(), rec.get("rc").and_then(Value::as_i64)) {
+        (Some(l), _) => format!("it stopped because the human's usage limit ran out (\"{l}\")"),
+        (None, Some(0)) => "it ended, and the human asked you to keep going".to_string(),
+        (None, rc) => format!("it stopped before the end (rc={})", rc.map(|r| r.to_string()).unwrap_or_else(|| "?".into())),
+    };
+    let prompt = continue_prompt(target, &why);
+    let mut argv = argv_for(&agent, &prompt)?;
+    argv.push("--resume".into());
+    argv.push(sid.clone());
+    let cost = cost_table()?.get(agent.as_str()).cloned().unwrap_or(json!("?"));
+    if dry_run || !confirm {
+        let perms = permissions()?;
+        return Ok(json!({"dry_run": true, "prompt": prompt, "argv": argv, "cost": cost, "cwd": p().root.to_string_lossy(),
+                         "allow": perms.get("allow"), "rules": perms.get("rules"), "session_id": sid, "label": label}));
+    }
+    if util::which(&argv[0]).is_none() {
+        return err(500, format!("{} not found on PATH", argv[0]));
+    }
+    let mut m = Map::new();
+    m.insert("prompt".into(), json!(prompt));
+    m.insert("cost_class".into(), cost);
+    m.insert("agent".into(), json!(agent));
+    m.insert("cls".into(), json!(cls));
+    m.insert("resumed_from".into(), json!(id));
+    m.insert("session_id".into(), json!(sid));
+    if agent == "hunter" {
+        m.insert("group".into(), json!("hunter"));
+        m.insert("parallel".into(), json!(c_u64("max_hunters", 3).clamp(1, 10)));
+    }
+    let who = if agent == "hunter" && !cls.is_empty() { format!("hunter-{cls}") } else { agent.clone() };
+    let j = jobs::start(target, "agent", &format!("{base} (continued)"), argv, vec![("REQ_AGENT".into(), who)], m)?;
+    Ok(json!({"job": j.public(), "prompt": prompt}))
 }
 
 fn hunts_arg() -> String {
@@ -263,6 +385,8 @@ pub fn launch(target: &str, l: Launch) -> R<Value> {
     let mut meta = Map::new();
     meta.insert("prompt".into(), json!(prompt));
     meta.insert("cost_class".into(), cost);
+    meta.insert("agent".into(), json!(l.agent));
+    meta.insert("cls".into(), json!(l.cls));
     if l.agent == "hunter" {
         // hunters may run side by side: req's rate limit is shared across processes, so together they keep the program's rate
         let max = c_u64("max_hunters", 3).clamp(1, 10);

@@ -336,6 +336,27 @@ export default function Agents() {
       qc.invalidateQueries({ queryKey: ["state"] });
     } catch (e: any) { flash(e.message, true); }
   };
+  // Continue: resume a finished run's own Claude conversation (after a usage limit, a kill, or to keep going)
+  const cont = async (id: string) => {
+    try {
+      const pre = await api(`/api/sessions/${cur}/agents`, { body: { resume: id, dry_run: true } });
+      const ok = await ask({
+        title: `Continue ${pre.label}?`, ok: "Continue run",
+        body: <div className="col">
+          <div>It resumes the same Claude conversation (session <code>{String(pre.session_id).slice(0, 8)}</code>), so it remembers what it did and what it was about to do. It is told to look at the current state first: STOP, HELM, your decisions in HITL, the files it was writing and the action log, and not to resend logged requests.</div>
+          <div className="kv"><span>Cost</span><b className={pre.cost === "HIGH" ? "red" : ""}>{pre.cost} (Claude tokens)</b><span>Note</span><span>its first turn re-reads the conversation so far</span></div>
+          <div><span className="amber">Prompt</span><pre>{pre.prompt}</pre></div>
+          <div className="muted">Command: <code>{shortArgv(pre.argv)}</code><br />cwd: {pre.cwd}</div>
+          <div className="muted">Or continue it yourself in a terminal, answering its permission prompts there: <code>cd {pre.cwd} && claude --resume {pre.session_id}</code></div>
+        </div>,
+      });
+      if (!ok) return;
+      const before = { pending: g.data?.pending || 0, blocks: g.data?.blocks || 0 };
+      const r = await api(`/api/sessions/${cur}/agents`, { body: { resume: id, confirm: true } });
+      setJob(r.job); setAfters((a) => ({ ...a, [r.job.id]: { before } })); flash(`${r.job.label} launched`);
+      qc.invalidateQueries({ queryKey: ["state"] });
+    } catch (e: any) { flash(e.message, true); }
+  };
   const ended = async (j: any) => {
     const s = await api("/api/state").catch(() => null);
     setJob((x: any) => (x && x.id !== j.id ? x : { ...j }));
@@ -387,6 +408,14 @@ export default function Agents() {
         </div>
       )}
       <PermsBox open={permOpen} setOpen={setPermOpen} p={p} save={save} />
+      {!job && last?.session_id && (
+        <div className={"note" + (last.limit ? " ask" : "")}>
+          {last.limit
+            ? <>The last agent run ({last.label}{last.ended ? `, ${ago(last.ended)} ago` : ""}) was cut off by your usage limit: <i>{last.limit}</i>. Once it has reset, press Continue: the agent picks up the same conversation and looks at the current state first.</>
+            : <>Last agent run: {last.label}, rc={last.rc}{last.ended ? `, ${ago(last.ended)} ago` : ""}. Continue picks up its conversation where it ended.</>}
+          {" "}<button className={"btn sm" + (last.limit ? " go" : "")} onClick={() => cont(last.id)}>Continue {last.label}</button>
+        </div>
+      )}
       <RefusedNote refused={lastRefused} p={p} allow={allowNames}
         title={`Last agent run (${last?.label}${last?.ended ? ", " + ago(last.ended) + " ago" : ""})`} />
       {after?.now && (
@@ -397,7 +426,9 @@ export default function Agents() {
       )}
       <RefusedNote refused={jobRefused} p={p} allow={allowNames} title="This run" />
       {job && <><h3 className="row">{job.label} · {job.running === false || job.ended ? `rc=${job.rc}` : "running"}{jobRefused.length > 0 && <span className="red"> · {jobRefused.length} refused</span>}
-        <span className="sp" />{agentRuns.some((j) => j.id === job.id) && <button className="btn danger sm" onClick={() => kill(job.id)}>Kill {job.label}</button>}</h3><JobLog key={job.id} jobId={job.id} height={360} onEnd={ended} /></>}
+        {job.meta?.limit && <span className="amber"> · stopped by your usage limit</span>}
+        <span className="sp" />{agentRuns.some((j) => j.id === job.id) && <button className="btn danger sm" onClick={() => kill(job.id)}>Kill {job.label}</button>}
+        {(job.running === false || job.ended) && job.meta?.session_id && <button className={"btn sm" + (job.meta?.limit ? " go" : "")} onClick={() => cont(job.id)}>Continue</button>}</h3><JobLog key={job.id} jobId={job.id} height={360} onEnd={ended} /></>}
       {!job && agentRuns[0] && <JobLog key={agentRuns[0].id} jobId={agentRuns[0].id} height={360} onEnd={ended} />}
     </div>
   );

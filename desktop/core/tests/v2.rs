@@ -719,3 +719,69 @@ async fn hitl_redecide() {
     }
     std::fs::remove_file(h.join("approved").join(name)).unwrap();
 }
+
+/// Wait for a job to end; its public record.
+async fn job_end(target: &str, id: &str, secs: u64) -> Value {
+    let t0 = std::time::Instant::now();
+    loop {
+        let l = ok("GET", &format!("/api/jobs?target={target}"), Value::Null).await;
+        let x = l.as_array().unwrap().iter().find(|x| x["id"] == id).cloned().unwrap();
+        if x["running"] == false {
+            return x;
+        }
+        assert!(t0.elapsed().as_secs() < secs, "job {id} never ended");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn agnt_continue() {
+    // the human's usage limit stops a run; AGNT's Continue resumes that same conversation (claude -p … --resume <id>)
+    let r = root();
+    let cfg = r.join("../claude-cfg");
+    let _ = std::fs::remove_dir_all(&cfg);
+    std::env::set_var("CLAUDE_CONFIG_DIR", &cfg); // the fake claude keeps its "conversations" here; HUNT looks here
+    let a = "/api/sessions/acme/agents";
+    let j = ok("POST", a, json!({"agent": "hunter", "cls": "custom", "text": "LIMIT now", "confirm": true})).await;
+    let id = j["job"]["id"].as_str().unwrap().to_string();
+    let done = job_end("acme", &id, 20).await;
+    let sid = "11111111-2222-4333-8444-555555555555";
+    assert_eq!((done["rc"].clone(), done["meta"]["session_id"].clone()), (json!(1), json!(sid)), "{done}");
+    assert_eq!(done["meta"]["limit"], "You've hit your 5-hour limit · resets 7:20pm (America/New_York)");
+    assert_eq!((done["meta"]["agent"].clone(), done["meta"]["cls"].clone()), (json!("hunter"), json!("custom")));
+    let m: Value = serde_json::from_str(&std::fs::read_to_string(r.join("50-targets/acme/session.json")).unwrap()).unwrap();
+    assert!(m["events"].as_array().unwrap().iter().any(|e| e["text"].as_str().unwrap_or("").starts_with("agent hunter custom finished rc=1")
+        && e["text"].as_str().unwrap().ends_with(" · usage limit")), "{m}");
+    let o = ok("GET", a, Value::Null).await;
+    assert_eq!((o["last_run"]["id"].as_str(), o["last_run"]["session_id"].as_str()), (Some(id.as_str()), Some(sid)), "{o}");
+    assert!(o["last_run"]["limit"].as_str().unwrap().contains("5-hour limit"));
+
+    // Continue: the dry run shows the resume and the "look first" prompt; the launch is the same agent, same conversation
+    let d = ok("POST", a, json!({"resume": id, "dry_run": true})).await;
+    let argv: Vec<String> = d["argv"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+    assert_eq!(argv[argv.len() - 2..], ["--resume".to_string(), sid.to_string()], "{argv:?}");
+    assert!(argv.windows(2).any(|w| w[0] == "--agent" && w[1] == "hunter"), "{argv:?}");
+    let pr = d["prompt"].as_str().unwrap();
+    assert!(pr.contains("usage limit ran out") && pr.contains("look at the current state first") && pr.contains("50-targets/acme/HELM.md"), "{pr}");
+    let c = ok("POST", a, json!({"resume": id, "confirm": true})).await;
+    assert_eq!((c["job"]["label"].clone(), c["job"]["group"].clone()), (json!("hunter custom (continued)"), json!("hunter")), "{c}");
+    let cid = c["job"]["id"].as_str().unwrap().to_string();
+    let cd = job_end("acme", &cid, 20).await;
+    assert_eq!((cd["rc"].clone(), cd["meta"]["resumed_from"].clone(), cd["meta"]["session_id"].clone()), (json!(0), json!(id), json!(sid)), "{cd}");
+    let logs = std::fs::read_dir(r.join("50-targets/acme/logs")).unwrap().flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains("hunter-custom--continued-"))
+        .map(|e| std::fs::read_to_string(e.path()).unwrap()).collect::<String>();
+    assert!(logs.contains(&format!("Resumed {sid}: Continue your previous run on acme")), "{logs}");
+    // continuing a continued run keeps one " (continued)"
+    let d = ok("POST", a, json!({"resume": cid, "dry_run": true})).await;
+    assert!(d["prompt"].as_str().unwrap().contains("it ended, and the human asked you to keep going"), "{d}");
+    assert_eq!(d["label"], "hunter custom (continued)");
+
+    // refused: an unknown run, and one whose conversation Claude Code no longer keeps
+    refused("POST", a, json!({"resume": "nope", "dry_run": true}), 404, "no finished agent run").await;
+    std::fs::remove_dir_all(&cfg).unwrap();
+    refused("POST", a, json!({"resume": id, "dry_run": true}), 409, "no longer keeps").await;
+    let o = ok("GET", a, Value::Null).await;
+    assert!(o["last_run"]["session_id"].is_null(), "{o}");
+}

@@ -150,6 +150,10 @@ The hunter's class is a class folder, `auto` (it picks the most logical class it
 human's own words, the request's `text`: one line, at most 600 characters). Hunters run side by side (job meta
 `group: hunter`, `parallel: max_hunters`, default 3): req's rate limit is shared across processes; any other job still
 runs alone on its program. HUNT sets `REQ_AGENT` (`hunter-<class>`) itself.
+**Continue**: every run keeps its Claude `session_id` (and `limit`, the line Claude Code printed when the usage limit cut it off) in its
+job meta. `POST /api/sessions/<t>/agents` with `{resume: <job id>, dry_run|confirm}` resumes that conversation: same role and
+class, current permissions, `--resume <session>`, and a prompt that makes the agent re-check STOP, HELM, HITL, its files and the
+action log first. Older runs are matched by the session prefix in their saved log.
 Cost (USD, turns) is recorded in `logs/terminal-jobs.jsonl`. Tune `config.json`: `max_turns`, `model`, `max_hunters`, `agent_extra_args`
 (default `--permission-mode acceptEdits`), `agent_direct` (`false` = the old way: a session that launches the subagent).
 The shell: `python3 agentperms.py show` (or `argv`), and `echo '{"allow": ["req", "httpx"]}' | python3 agentperms.py set`

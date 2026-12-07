@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
+import time
 import unicodedata
+from pathlib import Path
 
 from fastapi import HTTPException
 
@@ -71,8 +75,123 @@ def last_run(t) -> dict | None:
             continue
         meta = j.get("meta") if isinstance(j.get("meta"), dict) else {}
         return {"id": j.get("id"), "label": j.get("label"), "ended": j.get("ended"), "rc": j.get("rc"),
-                "cost_usd": meta.get("cost_usd"), "refused": meta.get("refused") or []}
+                "cost_usd": meta.get("cost_usd"), "refused": meta.get("refused") or [],
+                "limit": limit_of(t, j), "session_id": session_of(t, j)}
     return None
+
+
+SID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def run_record(t, rid: str) -> dict | None:
+    """A finished agent run on this target (logs/terminal-jobs.jsonl), by job id."""
+    try:
+        lines = (t / "logs/terminal-jobs.jsonl").read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(j, dict) and j.get("id") == rid and j.get("kind") == "agent":
+            return j
+    return None
+
+
+def claude_projects() -> Path:
+    """Where Claude Code keeps its conversations (one folder per working directory)."""
+    d = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(d) / "projects" if d else Path.home() / ".claude/projects"
+
+
+def sessions_like(prefix: str) -> list[str]:
+    """The conversation files Claude Code still keeps whose id starts with `prefix`."""
+    base = claude_projects()
+    found = {f.stem for d in (base.iterdir() if base.is_dir() else []) if d.is_dir() for f in d.glob(f"{prefix}*.jsonl")}
+    return sorted(s for s in found if SID_RE.match(s))
+
+
+def run_log(t, j: dict) -> str | None:
+    """The run's saved log (logs/terminal-job_<started>_<label>.log), named the way jobs.py names it."""
+    if not isinstance(j.get("started"), (int, float)):
+        return None
+    slug = re.sub(r"[^a-z0-9-]", "-", str(j.get("label") or "").lower())[:40]
+    try:
+        return (t / f"logs/terminal-job_{time.strftime('%Y%m%d-%H%M%S', time.localtime(j['started']))}_{slug}.log").read_text(errors="replace")
+    except OSError:
+        return None
+
+
+def limit_of(t, j: dict) -> str | None:
+    """The usage-limit message that stopped the run, if one did (meta.limit; older runs: their saved log)."""
+    meta = j.get("meta") if isinstance(j.get("meta"), dict) else {}
+    if isinstance(meta.get("limit"), str):
+        return meta["limit"]
+    log = run_log(t, j)
+    return jobs.limit_line(log) if log else None
+
+
+def session_of(t, j: dict) -> str | None:
+    """The run's Claude conversation, if Claude Code still keeps it: meta.session_id, or for runs from before HUNT saved
+    it, the 8-character prefix its saved log shows ("■ claude session 1a2b3c4d"), when exactly one conversation matches."""
+    meta = j.get("meta") if isinstance(j.get("meta"), dict) else {}
+    sid = meta.get("session_id") if isinstance(meta.get("session_id"), str) else None
+    if not sid and (log := run_log(t, j)):
+        m = re.search(r"■ claude session ([0-9a-f]{8}) ", log)
+        if m and len(all_ := sessions_like(m.group(1))) == 1:
+            sid = all_[0]
+    return sid if sid and SID_RE.match(sid) and sid in sessions_like(sid) else None
+
+
+def continue_prompt(target: str, why: str) -> str:
+    """What a continued run is told: the task is already in the conversation; time has passed, so look before acting."""
+    return (f"Continue your previous run on {target}: {why}. Time has passed and the human may have acted since, so look at "
+            f"the current state first: 00-hitl/STOP, 00-hitl/HELM.md and 50-targets/{target}/HELM.md, your requests in "
+            f"00-hitl/pending/, approved/ and rejected/, the files you were writing, and 50-targets/{target}/logs/agent-actions.log "
+            "for what you already sent. Don't redo finished steps or resend logged requests. Then carry on exactly where you "
+            "left off, and end with the final report you were going to write.")
+
+
+def resume(target: str, rid: str, confirm: bool, dry_run: bool) -> dict:
+    """AGNT → Continue: resume a finished agent run's own conversation (`claude -p … --resume <session>`), with the same
+    role, the current permissions and a prompt that makes it re-check the state first."""
+    t = tdir(target)
+    rec = run_record(t, rid)
+    if not rec:
+        raise HTTPException(404, "no finished agent run with that id on this target")
+    label = str(rec.get("label") or "")
+    meta = rec.get("meta") if isinstance(rec.get("meta"), dict) else {}
+    base = label.removesuffix(" (continued)")
+    if isinstance(meta.get("agent"), str):
+        agent, cls = meta["agent"], str(meta.get("cls") or "")
+    else:
+        agent, _, cls = base.partition(" ")
+    if agent not in AGENTS:
+        raise HTTPException(400, f"can't tell which agent run {rid} was")
+    sid = session_of(t, rec)
+    if not sid:
+        raise HTTPException(409, "Claude Code no longer keeps that run's conversation (or HUNT never saw its id): launch a new run instead")
+    if lim := limit_of(t, rec):
+        why = f"it stopped because the human's usage limit ran out (\"{lim}\")"
+    elif rec.get("rc") == 0:
+        why = "it ended, and the human asked you to keep going"
+    else:
+        why = f"it stopped before the end (rc={rec.get('rc', '?')})"
+    prompt = continue_prompt(target, why)
+    argv = argv_for(agent, prompt) + ["--resume", sid]
+    cost = abc_mod().COST.get(agent, "?")
+    if dry_run or not confirm:
+        perms = permissions()
+        return {"dry_run": True, "prompt": prompt, "argv": argv, "cost": cost, "cwd": str(ROOT),
+                "allow": perms["allow"], "rules": perms["rules"], "session_id": sid, "label": label}
+    if not shutil.which(argv[0]):
+        raise HTTPException(500, f"{argv[0]} not found on PATH")
+    j = jobs.start(target, "agent", f"{base} (continued)", argv,
+                   env={"REQ_AGENT": f"hunter-{cls}" if agent == "hunter" and cls else agent},
+                   meta={"prompt": prompt, "cost_class": cost, "agent": agent, "cls": cls, "resumed_from": rid,
+                         "session_id": sid, **({"group": "hunter", "parallel": _max_hunters()} if agent == "hunter" else {})})
+    return {"job": j.public(), "prompt": prompt}
 
 
 def _hunts():
@@ -194,7 +313,7 @@ def launch(target: str, agent: str, cls: str, file: str, asset: str, confirm: bo
         raise HTTPException(500, f"{argv[0]} not found on PATH")
     j = jobs.start(target, "agent", f"{agent}" + (f" {cls}" if cls else ""), argv,
                    env={"REQ_AGENT": f"hunter-{cls}" if agent == "hunter" and cls else agent},
-                   meta={"prompt": prompt, "cost_class": cost,
+                   meta={"prompt": prompt, "cost_class": cost, "agent": agent, "cls": cls,
                          # hunters may run side by side: req's rate limit is shared, so together they keep the program's rate
                          **({"group": "hunter", "parallel": _max_hunters()}
                             if agent == "hunter" else {})})

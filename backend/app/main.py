@@ -470,7 +470,8 @@ def agent_opts(t: str):
 
 
 class AgentBody(BaseModel):
-    agent: str
+    agent: str = ""
+    resume: str = ""      # a finished agent run's job id: Continue it (resume its conversation) instead of a new launch
     cls: str = ""
     text: str = ""
     file: str = ""
@@ -481,6 +482,8 @@ class AgentBody(BaseModel):
 
 @app.post("/api/sessions/{t}/agents")
 async def agent_launch(t: str, b: AgentBody):
+    if b.resume:
+        return agents.resume(t, b.resume, b.confirm, b.dry_run)
     return agents.launch(t, b.agent, b.cls, b.file, b.asset, b.confirm, b.dry_run, b.text)
 
 
