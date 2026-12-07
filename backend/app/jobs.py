@@ -20,7 +20,8 @@ from .sessions import event
 
 PIPE_DIR = ROOT / "30-automation/pipelines"
 TUNABLES = {"PROBE_PORTS": r"^[0-9,\-]{1,200}$", "KATANA_DEPTH": r"^[1-5]$", "MAX_JS": r"^[0-9]{1,5}$",
-            "DNS_RATE": r"^[0-9]{1,4}$", "STEP_TIMEOUT": r"^[0-9]{2,5}$", "PERMUTE_MAX": r"^[0-9]{1,7}$"}
+            "DNS_RATE": r"^[0-9]{1,4}$", "STEP_TIMEOUT": r"^[0-9]{2,5}$", "PERMUTE_MAX": r"^[0-9]{1,7}$",
+            "FUZZ_WORDLIST": r"^[A-Za-z0-9_./+-]{1,300}$", "FUZZ_MAX_HOSTS": r"^[0-9]{1,3}$"}
 
 
 @dataclass

@@ -311,6 +311,36 @@ async fn pipelines() {
     };
     assert_eq!(done["rc"], 0, "{done}");
 
+    // the content pipeline's tunables: a list path and a host count pass, anything shell-like or too big doesn't
+    for (k, v) in [("FUZZ_WORDLIST", "$(id)"), ("FUZZ_WORDLIST", "a b.txt"), ("FUZZ_MAX_HOSTS", "5000"), ("FUZZ_MAX_HOSTS", "x")] {
+        refused("POST", "/api/sessions/acme/run", json!({"name": "hello", "flags": [], "tunables": {k: v}}), 400, "bad tunable").await;
+    }
+    let j = ok("POST", "/api/sessions/acme/run",
+               json!({"name": "hello", "flags": [], "tunables": {"FUZZ_WORDLIST": "/usr/share/seclists/Discovery/Web-Content/common.txt", "FUZZ_MAX_HOSTS": "3"}})).await;
+    let id = j["id"].as_str().unwrap().to_string();
+    let t0 = std::time::Instant::now();
+    while ok("GET", "/api/jobs?target=acme", Value::Null).await.as_array().unwrap().iter().any(|x| x["id"] == id.as_str() && x["running"] == true) {
+        assert!(t0.elapsed().as_secs() < 20, "hello.sh never ended");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    // RECN's wordlist picker: content.py lists SecLists / dirb / the workspace's and the session's lists
+    let w = ok("GET", "/api/sessions/acme/wordlists", Value::Null).await;
+    let lists = w["lists"].as_array().unwrap();
+    let re = regex::Regex::new(r"^[A-Za-z0-9_./+-]{1,300}$").unwrap();
+    assert!(lists.iter().all(|l| re.is_match(l["path"].as_str().unwrap()) && l["lines"].as_u64().is_some()), "every path passes the tunable check");
+    if std::path::Path::new("/usr/share/seclists/Discovery/Web-Content/common.txt").exists() {
+        assert_eq!(w["default"], "/usr/share/seclists/Discovery/Web-Content/common.txt");
+        assert_eq!(lists[0]["default"], true, "the default comes first");
+    }
+    std::fs::create_dir_all(r.join("50-targets/acme/wordlists")).unwrap();
+    std::fs::write(r.join("50-targets/acme/wordlists/v2-test.txt"), "admin\nbackup\n").unwrap();
+    let w = ok("GET", "/api/sessions/acme/wordlists", Value::Null).await;
+    let mine = w["lists"].as_array().unwrap().iter().find(|l| l["path"] == "50-targets/acme/wordlists/v2-test.txt").cloned();
+    assert_eq!(mine.map(|l| l["lines"].clone()), Some(json!(2)), "the session's own lists are offered");
+    let _ = std::fs::remove_file(r.join("50-targets/acme/wordlists/v2-test.txt"));
+    refused("GET", "/api/sessions/nope/wordlists", Value::Null, 404, "no such session").await;
+    refused("GET", "/api/sessions/Bad.Name/wordlists", Value::Null, 400, "bad session name").await;
+
     // a broken file never runs anything, and a missing one says so
     ok("PUT", "/api/pipelines", json!({"text": orig})).await;
     std::fs::rename(&conf, dir.join("pipelines.conf.away")).unwrap();

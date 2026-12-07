@@ -152,6 +152,25 @@ pub fn intel(q: &str) -> R<Value> {
     Ok(json!({"query": q, "rc": rc, "text": out, "err": tail.into_iter().rev().collect::<Vec<_>>().join("\n")}))
 }
 
+/// RECN's list of wordlists for FUZZ_WORDLIST (the content pipeline): SecLists Web-Content and its api/ folder, dirb,
+/// 20-resources/wordlists/{content,api,custom} and the session's wordlists/ (where --learn and --ai save theirs).
+/// 30-automation/pipelines/content.py builds it, the same code that checks the list when the pipeline runs.
+pub fn wordlists(target: &str) -> R<Value> {
+    let t = crate::paths::tdir(target)?;
+    let name = t.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let script = p().root.join("30-automation/pipelines/content.py");
+    let argv = vec!["/usr/bin/python3".to_string(), "-I".into(), script.to_string_lossy().into_owned(), name, "wordlists".into()];
+    let (rc, out, er) = crate::util::run_cmd(&argv, &p().root, None, 60).or500()?;
+    match serde_json::from_str::<Value>(out.trim()) {
+        Ok(v) => Ok(v),
+        Err(_) => {
+            let tail: Vec<&str> = er.lines().rev().take(3).collect();
+            let code = rc.map(|c| c.to_string()).unwrap_or_else(|| "timeout".into());
+            err(500, format!("content.py wordlists failed (exit {code}): {}", tail.into_iter().rev().collect::<Vec<_>>().join(" ")))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse;

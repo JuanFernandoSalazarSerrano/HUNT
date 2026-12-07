@@ -282,6 +282,11 @@ def intel(b: IntelBody):
     return pipesio.intel(b.q)
 
 
+@app.get("/api/sessions/{t}/wordlists")
+def wordlists(t: str):
+    return pipesio.wordlists(t)
+
+
 # ---------------- ASK: the manual (free) and Claude's answers ----------------
 @app.get("/api/ask")
 def ask_state():

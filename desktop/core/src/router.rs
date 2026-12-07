@@ -293,6 +293,7 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
             ("PUT", ["api", "agents", "permissions"]) => agents::permissions_put(&body::<Value>(&b)?),
             ("POST", ["api", "agents", "asks", id]) => agents::answer(id, &body::<Value>(&b)?),
             ("POST", ["api", "intel"]) => crate::pipes::intel(&body::<IntelBody>(&b)?.q),
+            ("GET", ["api", "sessions", t, "wordlists"]) => crate::pipes::wordlists(t),
             ("GET", ["api", "ask"]) => crate::ask::state(),
             ("GET", ["api", "ask", "info"]) => crate::ask::info(),
             ("GET", ["api", "ask", "find"]) => crate::ask::find(&opt("q").unwrap_or_default()),

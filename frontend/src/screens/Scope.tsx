@@ -14,7 +14,7 @@ type Acc = { user: string; password: string; remove: boolean };
 const KEYS = ["platform", "program_url", "type", "status", "safe_harbor", "rewards", "rate_limit", "headers", "user_agent", "banned",
               "path_limits", "evasion", "max_tier", "approve_fuzz", "approve_parambf", "approve_nuclei_full", "approve_ports_full",
               "approve_accounts", "accounts_on", "rules", "oos_types", "focus"];
-const BOXES: [string, string][] = [["approve_fuzz", "Content fuzzing (ffuf / feroxbuster)"], ["approve_parambf", "Parameter brute force (arjun / x8)"],
+const BOXES: [string, string][] = [["approve_fuzz", "Content fuzzing (ffuf / feroxbuster): not needed, content discovery is T1 now"], ["approve_parambf", "Parameter brute force (arjun / x8)"],
   ["approve_nuclei_full", "Full nuclei run (never dos, intrusive, fuzz)"], ["approve_ports_full", "Full port range scan"]];
 const FILE: Record<string, string> = { in: "in-scope.txt", out: "out-of-scope.txt", program: "program.md" };
 const REW: [string, string][] = [["crit", "Critical"], ["high", "High"], ["med", "Medium"], ["low", "Low"]];

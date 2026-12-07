@@ -2,6 +2,7 @@
 The parser is 30-automation/scripts/pipes.py, the same one abc.py uses. Port of desktop/core/src/pipes.rs."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -9,7 +10,7 @@ import time
 
 from fastapi import HTTPException
 
-from .paths import ROOT, _load
+from .paths import ROOT, _load, tdir
 
 PIPE_DIR = ROOT / "30-automation/pipelines"
 FILE = PIPE_DIR / "pipelines.conf"
@@ -51,6 +52,21 @@ def intel(q: str) -> dict:
     except subprocess.TimeoutExpired:
         return {"query": q, "rc": None, "text": "", "err": "timed out after 150 s"}
     return {"query": q, "rc": p.returncode, "text": p.stdout, "err": "\n".join(p.stderr.splitlines()[-4:])}
+
+
+def wordlists(target: str) -> dict:
+    """RECN's list for FUZZ_WORDLIST (the content pipeline). Built by 30-automation/pipelines/content.py, the code that
+    also checks the list when the pipeline runs. Port of pipes.rs wordlists()."""
+    t = tdir(target)
+    try:
+        p = subprocess.run(["/usr/bin/python3", "-I", str(PIPE_DIR / "content.py"), t.name, "wordlists"], cwd=ROOT,
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(500, "content.py wordlists timed out")
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        raise HTTPException(500, f"content.py wordlists failed (exit {p.returncode}): {' '.join(p.stderr.splitlines()[-3:])}")
 
 
 def put(text: str) -> dict:

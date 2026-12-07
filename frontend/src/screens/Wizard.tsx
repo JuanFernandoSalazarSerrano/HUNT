@@ -184,7 +184,7 @@ scope rules: ${c.in_rules} in · ${c.out_rules} out`}</pre>
             </select>
           </label>
           <h3>Standing approvals (T2 pre-approved for this program)</h3>
-          {([["approve_fuzz", "content fuzzing (ffuf / feroxbuster)"], ["approve_parambf", "parameter brute force (arjun / x8)"],
+          {([["approve_fuzz", "content fuzzing (ffuf / feroxbuster): not needed, content discovery is T1 now"], ["approve_parambf", "parameter brute force (arjun / x8)"],
              ["approve_nuclei_full", "full nuclei run (excluding dos,intrusive,fuzz)"], ["approve_ports_full", "full port range scan"]] as const).map(([k, l]) => (
             <label key={k} className="chk"><input type="checkbox" checked={(f as any)[k]} onChange={(e) => set(k, e.target.checked)} />{l}</label>
           ))}

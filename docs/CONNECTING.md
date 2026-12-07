@@ -53,6 +53,7 @@ Missing pieces don't stop the window from opening; the screen that needs them sh
 | `30-automation/pipelines/<name>.sh` | the free pipelines; HUNT starts one only if `pipelines.conf` lists it and the script exists, with only the flags its line allows | RECN, `RUN`, HOME |
 | `30-automation/scripts/pipes.py` | the Python reader of `pipelines.conf` (the old server and `abc.py` use it; the window reads the file with the same rules in Rust) | `hunt --old` |
 | `30-automation/pipelines/vulnintel.py intel <what>` (+ `10-tools/bin/secctx`, `20-resources/configs/vuln-intel-map.txt`) | one SecurityContext lookup as text: a CVE, `vendor:product@version`, `eco/package@version`, `owner/repo` or a technology name and version. Only the query leaves the machine | `INTEL` command, SURF tech chips |
+| `30-automation/pipelines/content.py <t> wordlists` | the wordlists RECN offers for `FUZZ_WORDLIST` (path, label, lines): SecLists Web-Content and its `api/`, dirb, `20-resources/wordlists/{content,api,custom}`, the session's `wordlists/`. The same file decides, when `content.sh` runs, which lists are allowed | RECN (`GET /api/sessions/<t>/wordlists`) |
 | `10-tools/09-utils/req/req.py` | `req.parse_program`: reads `program.md` back the way every tool will (through `bridge.py`) | NEW wizard, SCOP |
 | `50-targets/<t>/program.md` (through `80-terminal/programmd.py`) | SCOP's Program form: every field, the checks behind its Fix buttons, and saves that change only the edited lines (+ a change-log line, old version in `scope/.history/`) | SCOP |
 | `10-tools/bin/req` | sends REQ's request, with the program's rate, headers and approvals | REQ |
@@ -132,7 +133,7 @@ in AGNT → Permissions; missing = the defaults), `agent_direct` (default `true`
 default 3, 1 to 10), `perm_wait` (seconds an agent waits for your answer to a permission question, default 900), `watch_apps` (apps PRXY only watches, such as Burp
 and Caido: a process name pattern and a port), and for ASK `ask_model` (empty = Claude Code's default), `ask_effort`
 (default `low`) and `ask_history_turns` (earlier questions and answers sent along, default 6), and for AGNT's teacher
-`teacher_model` (empty = `model`), `teacher_effort` and `teacher_max_turns` (default 30).
+`teacher_model` (empty = `model`), `teacher_effort` and `teacher_max_turns` (default 30), and for the content pipeline's `--ai` `routes_model` (empty = Claude Code's default) and `routes_effort` (default `low`); `content.sh` reads them itself, like `claude_bin`.
 
 ## 7. Check the connection
 

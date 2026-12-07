@@ -55,7 +55,7 @@ If the window can't be built, `hunt` says why and starts the browser version.
 |---|---|---|
 | F1 | HOME | sessions table, abc briefing, next moves as buttons |
 | F2 | SCOP | a form for every `program.md` field (Program URL, headers, rate, status, tier, approvals, rules…) and the test accounts (replace or remove, never shown), every item with **Ignore for now** (no reminders until you untick it; guardrails unchanged), checks with a **Fix** button for each, in/out scope + `program.md` as text (history in `scope/.history/`), scope tester. Every scope or program alert elsewhere (HOME, a refused pipeline, REQ out of scope, the wizard) has **Fix in SCOP** |
-| F3 | RECN | run the free pipelines (live log, kill), edit their list (`pipelines.conf`), SUMMARY.md |
+| F3 | RECN | run the free pipelines (live log, kill), edit their list (`pipelines.conf`), SUMMARY.md. Tunables include `FUZZ_WORDLIST` (a picker lists SecLists, dirb, `20-resources/wordlists/` and the session's `wordlists/`, from `content.py wordlists`) and `FUZZ_MAX_HOSTS` for the **content** pipeline; ticking its `--ai` asks first. `config.json`: `routes_model`, `routes_effort` (default `low`) for `--ai` |
 | F4 | SURF | live hosts (NEW / 403 / BLOCKED filters, → REQ, +HUNT, click a tech → its known CVEs), nuclei hits |
 | F5 | URLS | JS endpoints, params, URLs, subdomains, CNAMEs, secret **leads** |
 | F6 | HUNT | `notes/attack-surface.md` as an editable, reorderable table |
