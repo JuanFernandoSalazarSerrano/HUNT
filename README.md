@@ -61,7 +61,7 @@ If the window can't be built, `hunt` says why and starts the browser version.
 | F6 | HUNT | `notes/attack-surface.md` as an editable, reorderable table |
 | F7 | HITL | approvals queue: **A**pprove (conditions, expiry) / **R**eject (reason) |
 | F8 | FIND | candidates → validator → validated/rejected (+ lesson) → drafts → submitted |
-| F9 | AGNT | launch a Claude agent: preview prompt + cost, then confirm. Permissions: what agents may run headless without asking (edit, defaults), what's always locked; commands a run had refused, with Allow buttons |
+| F9 | AGNT | launch a Claude agent: preview prompt + cost, then confirm. Permissions: what agents may run headless without asking (edit, defaults), what's always locked; commands a run had refused, with Allow buttons. **teacher** tab: a read-only agent you talk to about the other agents' work on the session (see below) |
 | F10 | REQ | one request through `req` (T2 methods/bodies need an approval) |
 | F11 | PAINT | sketch board: pen, eraser, 6 colors, undo (Ctrl+Z). Kept per session in the window's storage; **Save to session** writes `notes/sketches/sketch_<ts>.png` (no session: `~/Downloads/sketch_<ts>.png`) |
 | F12 | HELM | the steering wheel: `00-hitl/HELM.md` (global) and `50-targets/<t>/HELM.md` (session). Every agent reads them first. Lines under `## Approvals` (`- what \| hosts \| rate`) are standing T2 approvals until you delete them; the tab shows each one's age and why a malformed line is ignored. Saving asks first and lists new approval lines. Old versions in `.helm-history/` |
@@ -154,6 +154,17 @@ runs alone on its program. HUNT sets `REQ_AGENT` (`hunter-<class>`) itself.
 job meta. `POST /api/sessions/<t>/agents` with `{resume: <job id>, dry_run|confirm}` resumes that conversation: same role and
 class, current permissions, `--resume <session>`, and a prompt that makes the agent re-check STOP, HELM, HITL, its files and the
 action log first. Older runs are matched by the session prefix in their saved log.
+**Teacher** (`teach.py`, shared by the window, `hunt --old` and a terminal): a chat with `claude -p --agent teacher --tools
+Read,Grep,Glob --strict-mcp-config` in the workspace root, one conversation per session in `.run/teach/<t>/thread.json`,
+follow-ups with `--resume <session>`. No shell, network, MCP or writes; `.secrets/` and `.run/asks/` denied; `--add-dir` the
+Hunts folder. Before each question it exports every AGNT run's Claude conversation (from `~/.claude/projects/`, matched like
+Continue) to `.run/teach/<t>/runs/*.md`: tool calls and outputs, `agentperms.mask` on everything, outputs over 6,000 characters
+cut to head + tail, files 0600, re-rendered only when the source changed. Agents launched in AGNT can't read or write
+`.run/teach/` (agentperms locks). The first question carries a briefing HUNT builds from the files (runs, counts, paths); later
+ones only the lines that changed. Answers are masked before they're stored. `GET /api/sessions/<t>/teacher` (+ `/info`),
+`POST /api/sessions/<t>/teacher` `{q}`, `…/teacher/stop`, `…/teacher/new`; **Save to journal** is `POST /api/sessions/<t>/journal`
+with `who: "teacher"`. Terminal: `python3 teach.py <t> "<question>"` (same conversation), `teach.py brief|export|argv <t>`.
+`config.json`: `teacher_model` (else `model`), `teacher_effort`, `teacher_max_turns` (default 30).
 Cost (USD, turns) is recorded in `logs/terminal-jobs.jsonl`. Tune `config.json`: `max_turns`, `model`, `max_hunters`, `agent_extra_args`
 (default `--permission-mode acceptEdits`), `agent_direct` (`false` = the old way: a session that launches the subagent).
 The shell: `python3 agentperms.py show` (or `argv`), and `echo '{"allow": ["req", "httpx"]}' | python3 agentperms.py set`

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ago, api } from "../api";
 import { Err, JobLog, NeedSession, useAsks, useGlobal, useHunt, useT } from "../ui";
+import Teacher, { type TeacherPreset } from "./Teacher";
 
 const ABOUT: Record<string, string> = {
   recon: "Asset inventory. Prefer the free recon pipelines; use this only when they fail.",
@@ -11,7 +12,12 @@ const ABOUT: Record<string, string> = {
   validator: "Deny agent. Gets ONLY the target + candidate path and tries to refute it.",
   reporter: "Drafts a platform-ready report from a finding YOU validated.",
   monitor: "Summarises what changed since the last run.",
+  teacher: "Talk to it about what the other agents did here: what they found and why, where the evidence is, how to test it yourself. Reads only.",
 };
+
+/** The question "Ask the teacher about this run" fills in. */
+const aboutRun = (label: string, id: string) =>
+  `Walk me through the ${label} run (job ${id}): what it tried, what it found, what was blocked or refused, and what I should check myself.`;
 
 type Refused = { id?: string; tool: string; what: string };
 type Perms = {
@@ -250,10 +256,12 @@ export default function Agents() {
   const [job, setJob] = useState<any>(null);
   const [afters, setAfters] = useState<Record<string, any>>({});
   const [permOpen, setPermOpen] = useState(false);
+  const [tq, setTq] = useState<TeacherPreset | null>(null);
   const asks = useAsks();
   useEffect(() => {
     if (!agentPreset) return;
-    if (agentPreset.agent) { setAgent(agentPreset.agent); setFile(agentPreset.file || ""); setAsset(agentPreset.asset || ""); }
+    if (agentPreset.agent === "teacher") { setAgent("teacher"); if (agentPreset.q) setTq({ q: agentPreset.q, send: !!agentPreset.send }); }
+    else if (agentPreset.agent) { setAgent(agentPreset.agent); setFile(agentPreset.file || ""); setAsset(agentPreset.asset || ""); }
     if (agentPreset.perms) setPermOpen(true);
     setAgentPreset(null);
   }, [agentPreset, setAgentPreset]);
@@ -368,6 +376,29 @@ export default function Agents() {
   const jobRefused: Refused[] = job?.meta?.refused || [];
   const last = d?.last_run;
   const lastRefused: Refused[] = !job && last?.refused?.length ? last.refused : [];
+  const teach = (label: string, id: string) => { setAgent("teacher"); setTq({ q: aboutRun(label, id) }); };
+
+  const tabs = (
+    <div className="row">
+      {(d?.agents || []).map((a: string) => (
+        <span key={a} className={"tab" + (agent === a ? " on" : "")} onClick={() => { setAgent(a); setFile(""); }}>
+          {a} <span className={d.cost?.[a] === "HIGH" ? "red" : "muted"}>{String(d.cost?.[a] ?? "?").split(",")[0]}</span>
+        </span>
+      ))}
+      {d && <span className={"tab" + (agent === "teacher" ? " on" : "")} onClick={() => setAgent("teacher")}
+        title="A read-only agent you talk to about the other agents' work on this session">teacher <span className="muted">per question</span></span>}
+    </div>
+  );
+  if (agent === "teacher") {
+    return (
+      <div className="col" style={{ height: "100%" }}>
+        <Asks asks={asks} answer={answer} />
+        <Err e={o.error} />
+        {tabs}
+        <Teacher cur={cur} preset={tq} clearPreset={() => setTq(null)} />
+      </div>
+    );
+  }
 
   return (
     <div className="col">
@@ -375,13 +406,7 @@ export default function Agents() {
       <Err e={o.error} />
       <Err e={pq.error} />
       {d && !d.claude_found && <div className="note red"><code>{d.config.claude_bin}</code> isn't on PATH for the terminal backend. Set <code>claude_bin</code> in 80-terminal/config.json.</div>}
-      <div className="row">
-        {(d?.agents || []).map((a: string) => (
-          <span key={a} className={"tab" + (agent === a ? " on" : "")} onClick={() => { setAgent(a); setFile(""); }}>
-            {a} <span className={d.cost?.[a] === "HIGH" ? "red" : "muted"}>{String(d.cost?.[a] ?? "?").split(",")[0]}</span>
-          </span>
-        ))}
-      </div>
+      {tabs}
       <div className="muted">{ABOUT[agent]}</div>
       <div className="row">
         {agent === "hunter" && <>
@@ -414,6 +439,7 @@ export default function Agents() {
             ? <>The last agent run ({last.label}{last.ended ? `, ${ago(last.ended)} ago` : ""}) was cut off by your usage limit: <i>{last.limit}</i>. Once it has reset, press Continue: the agent picks up the same conversation and looks at the current state first.</>
             : <>Last agent run: {last.label}, rc={last.rc}{last.ended ? `, ${ago(last.ended)} ago` : ""}. Continue picks up its conversation where it ended.</>}
           {" "}<button className={"btn sm" + (last.limit ? " go" : "")} onClick={() => cont(last.id)}>Continue {last.label}</button>
+          {" "}<button className="btn sm" onClick={() => teach(last.label, last.id)} title="Open the teacher with a question about this run">Ask the teacher about it</button>
         </div>
       )}
       <RefusedNote refused={lastRefused} p={p} allow={allowNames}
@@ -428,7 +454,8 @@ export default function Agents() {
       {job && <><h3 className="row">{job.label} · {job.running === false || job.ended ? `rc=${job.rc}` : "running"}{jobRefused.length > 0 && <span className="red"> · {jobRefused.length} refused</span>}
         {job.meta?.limit && <span className="amber"> · stopped by your usage limit</span>}
         <span className="sp" />{agentRuns.some((j) => j.id === job.id) && <button className="btn danger sm" onClick={() => kill(job.id)}>Kill {job.label}</button>}
-        {(job.running === false || job.ended) && job.meta?.session_id && <button className={"btn sm" + (job.meta?.limit ? " go" : "")} onClick={() => cont(job.id)}>Continue</button>}</h3><JobLog key={job.id} jobId={job.id} height={360} onEnd={ended} /></>}
+        {(job.running === false || job.ended) && job.meta?.session_id && <button className={"btn sm" + (job.meta?.limit ? " go" : "")} onClick={() => cont(job.id)}>Continue</button>}
+        {(job.running === false || job.ended) && <button className="btn sm" onClick={() => teach(job.label, job.id)} title="Open the teacher with a question about this run">Ask the teacher</button>}</h3><JobLog key={job.id} jobId={job.id} height={360} onEnd={ended} /></>}
       {!job && agentRuns[0] && <JobLog key={agentRuns[0].id} jobId={agentRuns[0].id} height={360} onEnd={ended} />}
     </div>
   );

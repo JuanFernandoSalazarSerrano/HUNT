@@ -297,6 +297,7 @@ table.t tr.sel td { background: var(--sel); }
 .qa-md li { margin: 1px 0; }
 .qa-pre { background: var(--field); border: 1px solid var(--rule); padding: 4px 8px; margin: 0 0 6px; color: var(--soft); }
 .qa-cite { font-size: 11px; white-space: nowrap; }
+.qa-file code { text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 .qa-caret { color: var(--amber); animation: qa-blink 1s steps(1) infinite; }
 @keyframes qa-blink { 50% { opacity: 0; } }
 .qa-meta { font-size: 11px; margin-top: 2px; }

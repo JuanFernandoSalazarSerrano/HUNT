@@ -97,6 +97,7 @@ LOCK_ROOT = [
     "80-terminal/config.json", "80-terminal/.config-history/**",
     ".secrets/**",
     "80-terminal/.run/asks/**",
+    "80-terminal/.run/teach/**",
 ]
 # The same session files seen through ~/Desktop/Hunts (50-targets/<t> is a symlink into it).
 LOCK_HUNTS = ["*/HELM.md", "*/.helm-history/**", "*/program.md", "*/scope/**", "*/session.json",
@@ -105,7 +106,8 @@ LOCK_HUNTS = ["*/HELM.md", "*/.helm-history/**", "*/program.md", "*/scope/**", "
 # (.secrets/targets/<t>.env) stay readable: hunters and the validator use accounts A and B (their role files).
 # `.secrets/*` would lock the targets/ folder too (a pattern that matches a folder covers everything in it), so the
 # top-level pattern only matches names with a dot.
-NOREAD_ROOT = [".secrets/*.*", ".secrets/targets/*.json", "80-terminal/.run/asks/**"]
+# The teacher's exports (the agents' own conversations) stay closed too: the validator must never read a hunter's reasoning.
+NOREAD_ROOT = [".secrets/*.*", ".secrets/targets/*.json", "80-terminal/.run/asks/**", "80-terminal/.run/teach/**"]
 
 NOTE = (
     "You were started from the HUNT terminal's AGNT screen. A command or tool that isn't on HUNT's list (AGNT > "

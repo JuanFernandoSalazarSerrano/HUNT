@@ -36,6 +36,10 @@ export default function Find() {
       {(col === "candidates" || col === "refuted" || col === "validated") && <button className="btn danger sm" onClick={() => move(it, "rejected")}>Reject</button>}
       {col === "validated" && <button className="btn pri sm" onClick={() => { setAgentPreset({ agent: "reporter", file: it.path }); go("AGNT"); setOpen(null); }}>Draft report</button>}
       {col === "drafts" && <button className="btn go sm" onClick={() => move(it, "submitted")}>Mark submitted</button>}
+      {(col === "candidates" || col === "refuted" || col === "validated") && (
+        <button className="btn sm" title="Open AGNT's teacher with this question filled in (you press Ask: it uses tokens)"
+          onClick={() => { setAgentPreset({ agent: "teacher", q: `Explain \`${it.path}\`: what the agents claim, the evidence, what the validator said, and how I can reproduce it myself.` }); go("AGNT"); setOpen(null); }}>Ask the teacher</button>
+      )}
     </>
   );
   const vcol = (v: string | null) => v === "SURVIVED" ? "green" : v === "REFUTED" ? "red" : v === "INCONCLUSIVE" ? "amber" : "muted";

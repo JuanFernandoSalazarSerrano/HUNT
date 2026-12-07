@@ -785,3 +785,128 @@ async fn agnt_continue() {
     let o = ok("GET", a, Value::Null).await;
     assert!(o["last_run"]["session_id"].is_null(), "{o}");
 }
+
+async fn teacher_settled(secs: u64) -> Value {
+    let t0 = std::time::Instant::now();
+    loop {
+        let t = ok("GET", "/api/sessions/acme/teacher", Value::Null).await;
+        if t["running"] == false {
+            return t;
+        }
+        assert!(t0.elapsed().as_secs() < secs, "the teacher never finished: {t}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn teacher() {
+    // AGNT's teacher: a read-only chat about the session. It reads the agents' conversations HUNT exports (masked),
+    // follow-ups resume the same Claude conversation, and the other agents can't read those exports.
+    let r = root();
+    let cfg = r.join("../claude-cfg-teach");
+    let _ = std::fs::remove_dir_all(&cfg);
+    std::env::set_var("CLAUDE_CONFIG_DIR", &cfg);
+    let tb = r.join("80-terminal/.run/teach/acme");
+    let _ = std::fs::remove_dir_all(&tb);
+    let t = "/api/sessions/acme/teacher";
+
+    // an agent run whose conversation Claude Code keeps: a token in a tool output, and an output too long to keep whole
+    let j = ok("POST", "/api/sessions/acme/agents", json!({"agent": "hunter", "cls": "custom", "text": "CLEAN teach me", "confirm": true})).await;
+    let id = j["job"]["id"].as_str().unwrap().to_string();
+    let done = job_end("acme", &id, 20).await;
+    let sid = done["meta"]["session_id"].as_str().unwrap().to_string();
+    let conv = cfg.join(format!("projects/-fake-workspace/{sid}.jsonl"));
+    let big = format!("{}TAIL-MARKER", "A".repeat(9000));
+    let lines = [
+        json!({"type": "user", "message": {"content": "run hunter on acme"}, "timestamp": "2026-12-05T18:49:13Z"}),
+        json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Probing /search."},
+               {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "req acme 'https://acme.test/search?q=x'"}}]}}),
+        json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1",
+               "content": "HTTP 200\nAuthorization: Bearer abcdefgh12345678\nleak ghp_abcdefghijklmnopqrstuvwxyz0123"}]}}),
+        json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2", "content": big}]}}),
+    ];
+    std::fs::write(&conv, lines.iter().map(|l| l.to_string() + "\n").collect::<String>()).unwrap();
+
+    let info = ok("GET", &format!("{t}/info"), Value::Null).await;
+    assert!(info["runs"].as_array().unwrap().iter().any(|x| x["id"] == id.as_str() && x["conversation"] == true), "{info}");
+    let st = ok("GET", t, Value::Null).await;
+    assert_eq!((st["turns"].as_array().unwrap().len(), st["running"].clone()), (0, json!(false)), "{st}");
+
+    // the first question: a fresh conversation that carries HUNT's briefing
+    ok("POST", t, json!({"q": "What did the hunter find?"})).await;
+    let st = teacher_settled(20).await;
+    let turn = &st["turns"][0];
+    let a = turn["a"].as_str().unwrap();
+    assert_eq!(turn["state"], "done", "{st}");
+    assert!(a.contains("Briefing: yes") && a.contains("Resumed: no") && a.contains("`50-targets/acme/notes/journal.md`"), "{a}");
+    assert!(a.contains("api_key=***") && !a.contains("sk-abc"), "a secret in an answer is masked: {a}");
+    assert!(!a.contains("Let me look"), "narration before a tool call isn't part of the answer: {a}");
+    let steps: Vec<&str> = turn["steps"].as_array().unwrap().iter().map(|s| s.as_str().unwrap()).collect();
+    assert!(steps.iter().any(|s| s.starts_with("Grep ")) && steps.iter().any(|s| s.contains("Let me look")), "{steps:?}");
+    let tsid = st["session_id"].as_str().unwrap().to_string();
+    assert_eq!((tsid.len(), turn["cost"].clone(), st["cost"].clone()), (36, json!(0.0123), json!(0.0123)), "{st}");
+
+    // what it read: the export, masked and cut, 0600, and closed to the other agents
+    let runs: Vec<_> = std::fs::read_dir(tb.join("runs")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".md")).collect();
+    assert_eq!(runs.len(), 1);
+    let ex = std::fs::read_to_string(runs[0].path()).unwrap();
+    assert!(ex.contains("TOOL Bash: $ req acme 'https://acme.test/search?q=x'") && ex.contains("Bearer ***"), "{ex}");
+    assert!(!ex.contains("ghp_abc") && !ex.contains("abcdefgh12345678"), "secrets masked in the export");
+    // the 9,000-character output is cut (the file's header grows with every run that shares the session, so measure the As)
+    let longest_a = ex.split(|c| c != 'A').map(str::len).max().unwrap_or(0);
+    assert!(ex.contains("characters cut") && ex.contains("TAIL-MARKER") && longest_a < 6000, "long outputs cut to head + tail ({longest_a})");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(runs[0].metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    let d = ok("POST", "/api/sessions/acme/agents", json!({"agent": "mapper", "dry_run": true})).await;
+    let argv: Vec<&str> = d["argv"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    assert!(argv.iter().any(|x| x.starts_with("Read(//") && x.ends_with("80-terminal/.run/teach/**)")), "agents can't read the exports");
+    assert!(argv.iter().any(|x| x.starts_with("Edit(//") && x.ends_with("80-terminal/.run/teach/**)")), "agents can't write them");
+
+    // a follow-up resumes the same conversation, without the briefing (nothing changed)
+    ok("POST", t, json!({"q": "How do I test it myself?"})).await;
+    let st = teacher_settled(20).await;
+    let a = st["turns"][1]["a"].as_str().unwrap();
+    assert!(a.contains(&format!("Resumed: {tsid}")) && a.contains("Briefing: no") && a.contains("Changes: no"), "{a}");
+    assert_eq!(st["cost"], json!(0.0246));
+    // something changed since: the follow-up says so
+    std::fs::write(r.join("50-targets/acme/findings/candidates/20261206_teach-test.md"), "# Candidate\n").unwrap();
+    ok("POST", t, json!({"q": "Anything new?"})).await;
+    let st = teacher_settled(20).await;
+    assert!(st["turns"][2]["a"].as_str().unwrap().contains("Changes: yes"), "{st}");
+    std::fs::remove_file(r.join("50-targets/acme/findings/candidates/20261206_teach-test.md")).unwrap();
+
+    // the usage limit: an error that says so, and the conversation stays
+    ok("POST", t, json!({"q": "LIMIT please"})).await;
+    let st = teacher_settled(20).await;
+    let e = st["turns"][3]["err"].as_str().unwrap();
+    assert!(e.contains("usage limit ran out") && e.contains("5-hour limit"), "{e}");
+    assert_eq!(st["session_id"], tsid.as_str());
+
+    // busy, stop, refusals
+    ok("POST", t, json!({"q": "SLOW one"})).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    refused("POST", t, json!({"q": "again"}), 409, "still answering").await;
+    refused("POST", &format!("{t}/new"), Value::Null, 409, "press Stop first").await;
+    ok("POST", &format!("{t}/stop"), Value::Null).await;
+    let st = teacher_settled(5).await;
+    assert_eq!(st["turns"][4]["state"], "stopped");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(fake_claudes(), 0, "Stop ends the claude process too");
+    refused("POST", t, json!({"q": "   "}), 409, "Type a question first").await;
+    refused("GET", "/api/sessions/nosuch/teacher", Value::Null, 404, "no such session").await;
+    refused("GET", "/api/sessions/bad%20name/teacher", Value::Null, 400, "bad session name").await;
+
+    // Save to journal: the heading says it's the teacher's answer, saved by the human
+    ok("POST", "/api/sessions/acme/journal", json!({"text": "Asked the teacher: x\nanswer line", "who": "teacher"})).await;
+    let jr = std::fs::read_to_string(r.join("50-targets/acme/notes/journal.md")).unwrap();
+    assert!(jr.contains("· teacher answer, saved by you\n- Asked the teacher: x\n- answer line"), "{jr}");
+
+    // New conversation: archived, and the next question starts over with a briefing
+    ok("POST", &format!("{t}/new"), Value::Null).await;
+    assert_eq!(std::fs::read_dir(tb.join("history")).unwrap().count(), 1);
+    let st = ok("GET", t, Value::Null).await;
+    assert!(st["turns"].as_array().unwrap().is_empty() && st["session_id"].is_null(), "{st}");
+    let _ = std::fs::remove_dir_all(&cfg);
+    println!("TEACHER ok");
+}

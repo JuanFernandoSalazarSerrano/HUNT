@@ -18,6 +18,7 @@ pub mod programfile;
 pub mod proxies;
 pub mod router;
 pub mod sessions;
+pub mod teach;
 pub mod util;
 
 pub use router::api;

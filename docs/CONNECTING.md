@@ -59,7 +59,8 @@ Missing pieces don't stop the window from opening; the screen that needs them sh
 | `10-tools/06-proxy/**/proxy.json`, `10-tools/07-oob-callbacks/**/proxy.json` | the helper proxies and the OOB listener HUNT may start | PRXY |
 | `10-tools/05-vuln-classes/<class>/` | the bug classes offered for a hunter run | AGNT |
 | `.claude/agents/`, `CLAUDE.md`, `AGENTS.md` | AGNT runs `claude -p --agent <role>` in the workspace root, so Claude Code loads them | AGNT |
-| `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`) | read only: AGNT's **Continue** checks that a run's conversation still exists before `claude -p … --resume <session>` | AGNT |
+| `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`) | read only: AGNT's **Continue** checks that a run's conversation still exists before `claude -p … --resume <session>`; the **teacher** exports AGNT runs' conversations from it (masked) | AGNT |
+| `80-terminal/teach.py` (+ `.claude/agents/teacher.md`, `40-agents/roles/teacher.md`) | AGNT's teacher: `claude -p --agent teacher --tools Read,Grep,Glob`, one conversation per session in `80-terminal/.run/teach/<t>/` (exported agent conversations in `runs/`, locked for agents). `GET /api/sessions/<t>/teacher` (+ `/info`), `POST /api/sessions/<t>/teacher` `{q}`, `…/stop`, `…/new` | AGNT, FIND, command line `TEACH` |
 | `80-terminal/permbridge.py` | every AGNT run's permission tool (`--permission-prompt-tool`): questions in `80-terminal/.run/asks/`, answered in AGNT (`GET /api/agents/asks`, `POST /api/agents/asks/<id>`) | AGNT, status bar |
 | `80-terminal/agentperms.py` | the flags every AGNT run gets: `--add-dir` (the Hunts folder), the headless note, `--allowedTools` from `config.json` → `agent_allow` (or the defaults), the fixed `--disallowedTools` locks; `show`/`set` behind AGNT → Permissions (`GET`/`PUT /api/agents/permissions`, old versions in `80-terminal/.config-history/`) | AGNT |
 | `40-agents/validator-ledger.csv` | records your outcome when you move a finding | FIND |
@@ -130,7 +131,8 @@ Environment variables:
 in AGNT → Permissions; missing = the defaults), `agent_direct` (default `true`: `claude --agent <role>`), `max_hunters` (hunters that may run side by side on one program,
 default 3, 1 to 10), `perm_wait` (seconds an agent waits for your answer to a permission question, default 900), `watch_apps` (apps PRXY only watches, such as Burp
 and Caido: a process name pattern and a port), and for ASK `ask_model` (empty = Claude Code's default), `ask_effort`
-(default `low`) and `ask_history_turns` (earlier questions and answers sent along, default 6).
+(default `low`) and `ask_history_turns` (earlier questions and answers sent along, default 6), and for AGNT's teacher
+`teacher_model` (empty = `model`), `teacher_effort` and `teacher_max_turns` (default 30).
 
 ## 7. Check the connection
 

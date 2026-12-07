@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import agents, askio, data, helmio, hitl, jobs, pipesio, sessions
+from . import agents, askio, data, helmio, hitl, jobs, pipesio, sessions, teachio
 from .paths import HITL, ROOT, STOP, TARGETS, TERM, abc_mod, rel_root, tdir
 from .programfile import Wizard, render
 
@@ -318,6 +318,32 @@ def ask_new():
     return askio.new()
 
 
+# ---------------- AGNT's teacher: a read-only agent you talk to about one session ----------------
+@app.get("/api/sessions/{t}/teacher")
+def teacher_state(t: str):
+    return teachio.state(t)
+
+
+@app.get("/api/sessions/{t}/teacher/info")
+def teacher_info(t: str):
+    return teachio.info(t)
+
+
+@app.post("/api/sessions/{t}/teacher")
+def teacher_start(t: str, b: IntelBody):
+    return teachio.start(t, b.q)
+
+
+@app.post("/api/sessions/{t}/teacher/stop")
+def teacher_stop(t: str):
+    return teachio.stop(t)
+
+
+@app.post("/api/sessions/{t}/teacher/new")
+def teacher_new(t: str):
+    return teachio.new(t)
+
+
 # ---------------- PRXY: only in the HUNT window ----------------
 PRXY_WHY = ("PRXY runs in the HUNT window (hunt). This browser version (hunt --old) can't start, stop or watch "
             "proxies. Start them by hand: 10-tools/06-proxy/**/run.sh, 10-tools/07-oob-callbacks/**/run.sh.")
@@ -375,9 +401,15 @@ def journal(t: str):
     return {"text": p.read_text(errors="replace") if p.exists() else ""}
 
 
+class JournalBody(BaseModel):
+    text: str
+    who: str = ""
+
+
 @app.post("/api/sessions/{t}/journal")
-def journal_add(t: str, b: TextBody):
-    sessions.journal_add(t, b.text)
+def journal_add(t: str, b: JournalBody):
+    # "teacher": an answer the human saved from AGNT's teacher (the heading says so); anything else is theirs
+    sessions.journal_add(t, b.text, "teacher answer, saved by you" if b.who == "teacher" else "human")
     return {"ok": True}
 
 

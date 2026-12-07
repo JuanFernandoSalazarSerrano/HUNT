@@ -12,10 +12,23 @@ type Info = { claude: string | null; model: string; effort: string; manual: { se
 const EXAMPLES = ["How do I approve a T2 action?", "What does STOP stop, and what keeps running?", "How do I add my own pipeline?",
                   "What's the difference between a candidate and a finding?", "How do I get past a Cloudflare block with req?"];
 
-/** `code`, **bold** and [§section] links inside one line. */
-function inline(s: string, open: (id: string) => void): ReactNode[] {
+/** A workspace path the screens can open: a session file (50-targets/<t>/…) or a HITL request (00-hitl/<box>/<file>.md).
+ *  A trailing ":12" or ":12-30" (a line number) is dropped. */
+export function openablePath(code: string): string | null {
+  const p = code.trim().replace(/:\d+(-\d+)?$/, "");
+  if (/^50-targets\/[A-Za-z0-9][A-Za-z0-9._-]*\/[^\s`*?]+[^/\s`*?]$/.test(p) && !p.includes("..")) return p;
+  if (/^00-hitl\/(pending|approved|rejected)\/[^/\s`]+\.md$/.test(p)) return p;
+  return null;
+}
+
+/** `code`, **bold** and [§section] links inside one line. With `file`, a backticked workspace path opens too. */
+function inline(s: string, open: (id: string) => void, file?: (path: string) => void): ReactNode[] {
   return s.split(/(`[^`]+`|\*\*[^*]+\*\*|\[§[A-Za-z0-9-]+\])/g).map((p, i) => {
-    if (/^`[^`]+`$/.test(p)) return <code key={i}>{p.slice(1, -1)}</code>;
+    if (/^`[^`]+`$/.test(p)) {
+      const path = file ? openablePath(p.slice(1, -1)) : null;
+      if (path && file) return <a key={i} href="#" className="qa-file" title={`Open ${path}`} onClick={(e) => { e.preventDefault(); file(path); }}><code>{p.slice(1, -1)}</code></a>;
+      return <code key={i}>{p.slice(1, -1)}</code>;
+    }
     if (/^\*\*[^*]+\*\*$/.test(p)) return <b key={i}>{p.slice(2, -2)}</b>;
     const m = /^\[§([A-Za-z0-9-]+)\]$/.exec(p);
     if (m) return <a key={i} href="#" className="qa-cite" title="Open this section of the manual" onClick={(e) => { e.preventDefault(); open(m[1]); }}>§{m[1]}</a>;
@@ -24,7 +37,7 @@ function inline(s: string, open: (id: string) => void): ReactNode[] {
 }
 
 /** The little Markdown the answers and the manual's text use: paragraphs, lists, ``` blocks, `code`, **bold**. */
-export function Md({ text, open }: { text: string; open: (id: string) => void }) {
+export function Md({ text, open, file }: { text: string; open: (id: string) => void; file?: (path: string) => void }) {
   const out: ReactNode[] = [];
   const lines = text.replace(/\r/g, "").split("\n");
   let i = 0;
@@ -39,14 +52,14 @@ export function Md({ text, open }: { text: string; open: (id: string) => void })
       const items: string[] = [];
       for (; i < lines.length && /^\s*([-*]|\d+[.)])\s+/.test(lines[i]); i++) items.push(lines[i].replace(/^\s*([-*]|\d+[.)])\s+/, ""));
       const ordered = /^\s*\d/.test(l);
-      const li = items.map((x, k) => <li key={k}>{inline(x, open)}</li>);
+      const li = items.map((x, k) => <li key={k}>{inline(x, open, file)}</li>);
       out.push(ordered ? <ol key={out.length}>{li}</ol> : <ul key={out.length}>{li}</ul>);
     } else if (!l.trim()) {
       i++;
     } else {
       const buf: string[] = [];
       for (; i < lines.length && lines[i].trim() && !/^```/.test(lines[i].trim()) && !/^\s*([-*]|\d+[.)])\s+/.test(lines[i]); i++) buf.push(lines[i]);
-      out.push(<p key={out.length}>{buf.map((b, k) => <Fragment key={k}>{k > 0 && <br />}{inline(b, open)}</Fragment>)}</p>);
+      out.push(<p key={out.length}>{buf.map((b, k) => <Fragment key={k}>{k > 0 && <br />}{inline(b, open, file)}</Fragment>)}</p>);
     }
   }
   return <div className="qa-md">{out}</div>;
@@ -57,6 +70,24 @@ function meta(t: Turn): string {
                 typeof t.cost === "number" ? `~$${t.cost < 0.01 ? t.cost.toFixed(4) : t.cost.toFixed(2)}` : "",
                 t.tokens_in ? `${Math.round(t.tokens_in / 1000)}k tokens in${t.cached ? `, ${Math.round(t.cached / 1000)}k from cache` : ""}` : ""];
   return bits.filter(Boolean).join(" · ");
+}
+
+/** One section of the manual in a dialog (ASK's [§id] links, and the teacher's). */
+export function SectionModal({ id, onClose, open }: { id: string; onClose: () => void; open: (id: string) => void }) {
+  const info = useQuery<Info>({ queryKey: ["ask-info"], queryFn: () => api("/api/ask/info"), staleTime: 60_000 });
+  const section = useQuery<Hit & { text: string }>({ queryKey: ["ask-section", id], queryFn: () => api(`/api/ask/section?id=${enc(id)}`),
+    staleTime: 60_000, retry: false });
+  return (
+    <Modal wide title={section.data ? `§ ${section.data.path}` : `§ ${id}`} onClose={onClose}
+      footer={<>
+        <span className="soft">From {info.data?.manual.file || "the manual"}. </span><span className="sp" />
+        <button className="btn ghost" onClick={onClose}>Close</button>
+      </>}>
+      {section.isLoading && <div className="muted">Opening…</div>}
+      <Err e={section.error} />
+      {section.data && <div className="qa-section"><Md text={section.data.text} open={open} /></div>}
+    </Modal>
+  );
 }
 
 export default function Ask() {
@@ -78,8 +109,6 @@ export default function Ask() {
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 250); return () => clearTimeout(t); }, [q]);
   const hits = useQuery<{ hits: Hit[] }>({ queryKey: ["ask-find", dq], queryFn: () => api(`/api/ask/find?q=${enc(dq)}`),
     enabled: dq.length >= 3, staleTime: 60_000, placeholderData: (p) => p });
-  const section = useQuery<Hit & { text: string }>({ queryKey: ["ask-section", sec], queryFn: () => api(`/api/ask/section?id=${enc(sec || "")}`),
-    enabled: !!sec, staleTime: 60_000, retry: false });
 
   // follow the answer as it streams, unless you scrolled up to read something
   const last = turns[turns.length - 1];
@@ -170,17 +199,7 @@ export default function Ask() {
           : <button className="btn pri" disabled={!q.trim() || busy || !!noClaude} onClick={() => send(q)} title="Uses tokens: about one manual's worth the first time, then mostly from cache">Ask Claude</button>}
       </div>
 
-      {sec && (
-        <Modal wide title={section.data ? `§ ${section.data.path}` : `§ ${sec}`} onClose={() => setSec(null)}
-          footer={<>
-            <span className="soft">From {m?.file || "the manual"}. </span><span className="sp" />
-            <button className="btn ghost" onClick={() => setSec(null)}>Close</button>
-          </>}>
-          {section.isLoading && <div className="muted">Opening…</div>}
-          <Err e={section.error} />
-          {section.data && <div className="qa-section"><Md text={section.data.text} open={setSec} /></div>}
-        </Modal>
-      )}
+      {sec && <SectionModal id={sec} onClose={() => setSec(null)} open={setSec} />}
     </div>
   );
 }

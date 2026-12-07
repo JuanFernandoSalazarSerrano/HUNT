@@ -73,6 +73,12 @@ struct TextBody {
     text: String,
 }
 #[derive(Deserialize)]
+struct JournalBody {
+    text: String,
+    #[serde(default)]
+    who: String,
+}
+#[derive(Deserialize)]
 struct ItemsBody {
     items: Vec<String>,
 }
@@ -294,6 +300,11 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
             ("POST", ["api", "ask"]) => crate::ask::start(&body::<IntelBody>(&b)?.q),
             ("POST", ["api", "ask", "stop"]) => crate::ask::stop(),
             ("POST", ["api", "ask", "new"]) => crate::ask::new(),
+            ("GET", ["api", "sessions", t, "teacher"]) => crate::teach::state(t),
+            ("GET", ["api", "sessions", t, "teacher", "info"]) => crate::teach::info(t),
+            ("POST", ["api", "sessions", t, "teacher"]) => crate::teach::start(t, &body::<IntelBody>(&b)?.q),
+            ("POST", ["api", "sessions", t, "teacher", "stop"]) => crate::teach::stop(t),
+            ("POST", ["api", "sessions", t, "teacher", "new"]) => crate::teach::new(t),
             ("GET", ["api", "proxies"]) => Ok(crate::proxies::state()),
             ("POST", ["api", "proxies", "start"]) => {
                 let x: ProxyBody = body(&b)?;
@@ -317,7 +328,9 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
             }
             ("GET", ["api", "sessions", t, "journal"]) => text_of(&tdir(t)?.join("notes/journal.md")),
             ("POST", ["api", "sessions", t, "journal"]) => {
-                sessions::journal_add(t, &body::<TextBody>(&b)?.text, "human")?;
+                // "teacher": an answer the human saved from AGNT's teacher (the heading says so); anything else is theirs
+                let jb = body::<JournalBody>(&b)?;
+                sessions::journal_add(t, &jb.text, if jb.who == "teacher" { "teacher answer, saved by you" } else { "human" })?;
                 Ok(json!({"ok": true}))
             }
             ("POST", ["api", "sessions", t, "sketch"]) => sketch_save(t, &body::<SketchBody>(&b)?.png),
