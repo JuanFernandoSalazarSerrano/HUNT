@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, enc } from "../api";
+import { Markdown } from "../md";
 import { Err, Modal, useHunt } from "../ui";
 
 type Turn = { q: string; a: string; state: "running" | "done" | "error" | "stopped"; ts: number; secs?: number; model?: string;
@@ -12,57 +13,9 @@ type Info = { claude: string | null; model: string; effort: string; manual: { se
 const EXAMPLES = ["How do I approve a T2 action?", "What does STOP stop, and what keeps running?", "How do I add my own pipeline?",
                   "What's the difference between a candidate and a finding?", "How do I get past a Cloudflare block with req?"];
 
-/** A workspace path the screens can open: a session file (50-targets/<t>/…) or a HITL request (00-hitl/<box>/<file>.md).
- *  A trailing ":12" or ":12-30" (a line number) is dropped. */
-export function openablePath(code: string): string | null {
-  const p = code.trim().replace(/:\d+(-\d+)?$/, "");
-  if (/^50-targets\/[A-Za-z0-9][A-Za-z0-9._-]*\/[^\s`*?]+[^/\s`*?]$/.test(p) && !p.includes("..")) return p;
-  if (/^00-hitl\/(pending|approved|rejected)\/[^/\s`]+\.md$/.test(p)) return p;
-  return null;
-}
-
-/** `code`, **bold** and [§section] links inside one line. With `file`, a backticked workspace path opens too. */
-function inline(s: string, open: (id: string) => void, file?: (path: string) => void): ReactNode[] {
-  return s.split(/(`[^`]+`|\*\*[^*]+\*\*|\[§[A-Za-z0-9-]+\])/g).map((p, i) => {
-    if (/^`[^`]+`$/.test(p)) {
-      const path = file ? openablePath(p.slice(1, -1)) : null;
-      if (path && file) return <a key={i} href="#" className="qa-file" title={`Open ${path}`} onClick={(e) => { e.preventDefault(); file(path); }}><code>{p.slice(1, -1)}</code></a>;
-      return <code key={i}>{p.slice(1, -1)}</code>;
-    }
-    if (/^\*\*[^*]+\*\*$/.test(p)) return <b key={i}>{p.slice(2, -2)}</b>;
-    const m = /^\[§([A-Za-z0-9-]+)\]$/.exec(p);
-    if (m) return <a key={i} href="#" className="qa-cite" title="Open this section of the manual" onClick={(e) => { e.preventDefault(); open(m[1]); }}>§{m[1]}</a>;
-    return <Fragment key={i}>{p}</Fragment>;
-  });
-}
-
-/** The little Markdown the answers and the manual's text use: paragraphs, lists, ``` blocks, `code`, **bold**. */
+/** ASK's and the teacher's answers: the same Markdown as every file view, plus [§id] links to the manual. */
 export function Md({ text, open, file }: { text: string; open: (id: string) => void; file?: (path: string) => void }) {
-  const out: ReactNode[] = [];
-  const lines = text.replace(/\r/g, "").split("\n");
-  let i = 0;
-  while (i < lines.length) {
-    const l = lines[i];
-    if (/^```/.test(l.trim())) {
-      const buf: string[] = [];
-      for (i++; i < lines.length && !/^```/.test(lines[i].trim()); i++) buf.push(lines[i]);
-      i++;
-      out.push(<pre key={out.length} className="qa-pre">{buf.join("\n")}</pre>);
-    } else if (/^\s*([-*]|\d+[.)])\s+/.test(l)) {
-      const items: string[] = [];
-      for (; i < lines.length && /^\s*([-*]|\d+[.)])\s+/.test(lines[i]); i++) items.push(lines[i].replace(/^\s*([-*]|\d+[.)])\s+/, ""));
-      const ordered = /^\s*\d/.test(l);
-      const li = items.map((x, k) => <li key={k}>{inline(x, open, file)}</li>);
-      out.push(ordered ? <ol key={out.length}>{li}</ol> : <ul key={out.length}>{li}</ul>);
-    } else if (!l.trim()) {
-      i++;
-    } else {
-      const buf: string[] = [];
-      for (; i < lines.length && lines[i].trim() && !/^```/.test(lines[i].trim()) && !/^\s*([-*]|\d+[.)])\s+/.test(lines[i]); i++) buf.push(lines[i]);
-      out.push(<p key={out.length}>{buf.map((b, k) => <Fragment key={k}>{k > 0 && <br />}{inline(b, open, file)}</Fragment>)}</p>);
-    }
-  }
-  return <div className="qa-md">{out}</div>;
+  return <Markdown text={text} open={open} file={file} className="qa-md" />;
 }
 
 function meta(t: Turn): string {

@@ -276,7 +276,6 @@ table.t tr.sel td { background: var(--sel); }
   .cmd .menu { min-width: 0; right: 0; }
 }
 .modal.wide { width: min(1180px, 96vw); }
-.modal pre.intel { white-space: pre-wrap; font-size: 12px; line-height: 1.45; margin: 8px 0; }
 .tag.link { cursor: pointer; }
 .tag.link:hover { border-color: var(--amber); color: var(--amber); }
 
@@ -297,9 +296,54 @@ table.t tr.sel td { background: var(--sel); }
 .qa-md li { margin: 1px 0; }
 .qa-pre { background: var(--field); border: 1px solid var(--rule); padding: 4px 8px; margin: 0 0 6px; color: var(--soft); }
 .qa-cite { font-size: 11px; white-space: nowrap; }
-.qa-file code { text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 .qa-caret { color: var(--amber); animation: qa-blink 1s steps(1) infinite; }
 @keyframes qa-blink { 50% { opacity: 0; } }
+
+/* Markdown files and answers (md.tsx): formatted in the terminal's own voice. Amber headings, white text, quiet rules.
+   Nothing here can come from the file: it's all React elements, no HTML. */
+.md { color: var(--value); overflow-wrap: anywhere; }
+.md > :first-child, .md > .md-h:first-child { margin-top: 0; }
+.md p, .md li, .md blockquote { max-width: 110ch; }
+.md p { margin: 0 0 7px; }
+.md .md-h { color: var(--amber); font-weight: 600; font-size: 12.5px; line-height: 1.35; margin: 14px 0 5px; }
+.md h1.md-h { font-size: 15px; padding-bottom: 3px; border-bottom: 1px solid var(--amber-dim); }
+.md h2.md-h { font-size: 13.5px; padding-bottom: 2px; border-bottom: 1px solid var(--rule); }
+.md h4.md-h, .md h5.md-h, .md h6.md-h { color: var(--soft); }
+.md ul, .md ol { margin: 0 0 7px; padding-left: 20px; }
+.md ol { padding-left: 4.5ch; }
+.md li { margin: 1px 0; }
+.md li > p { margin: 0 0 3px; }
+.md li > ul, .md li > ol { margin-bottom: 0; }
+.md li::marker { color: var(--amber-dim); }
+.md li.md-task { list-style: none; }
+.md .md-check { color: var(--muted); margin-left: -16px; }
+.md .md-check.on { color: var(--up); }
+.md strong { color: #fff; font-weight: 600; }
+.md del { color: var(--muted); }
+.md code { color: var(--soft); background: #121212; padding: 0 3px; }
+.md .md-pre { position: relative; background: var(--field); border: 1px solid var(--rule); padding: 5px 8px; margin: 0 0 8px; color: var(--soft); overflow-x: auto; }
+.md .md-pre code { background: none; padding: 0; }
+.md .md-lang { position: absolute; top: 0; right: 5px; font-size: 10.5px; color: var(--muted); }
+.md blockquote { margin: 0 0 7px; padding: 1px 0 1px 10px; border-left: 2px solid var(--amber-dim); color: var(--soft); }
+.md hr { border: 0; border-top: 1px solid var(--rule); margin: 10px 0; }
+.md .md-tablewrap { overflow-x: auto; margin: 0 0 8px; }
+.md .md-table { border-collapse: collapse; }
+.md .md-table th { color: var(--amber); font-weight: 400; text-align: left; border-bottom: 1px solid var(--amber-dim); padding: 2px 14px 2px 0; }
+.md .md-table td { padding: 2px 14px 2px 0; border-bottom: 1px solid var(--rule-soft); vertical-align: top; }
+.md .md-table tbody tr:hover td { background: #0d1626; }
+.md .md-front { border-collapse: collapse; margin: 0 0 10px; border-left: 2px solid var(--amber-dim); }
+.md .md-front th { color: var(--amber-dim); font-weight: 400; text-align: left; vertical-align: top; padding: 0 14px 0 8px; white-space: nowrap; }
+.md .md-front td { color: var(--soft); padding: 0; white-space: pre-wrap; }
+.md .md-comment { color: var(--muted); white-space: pre-wrap; }
+.md div.md-comment { margin: 0 0 7px; }
+.md .md-url { color: var(--muted); font-size: 11px; }
+.md .md-img { color: var(--soft); }
+.md .md-file, .md .md-file code { text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+.md-view::after { content: ""; display: block; clear: both; }
+.md-rawbtn { float: right; position: relative; z-index: 1; margin: 0 0 4px 10px; }
+.md-raw { color: var(--soft); font-size: 12px; }
+.md-scroll { max-height: 62vh; overflow: auto; }
+.md-view.intel { margin: 8px 0; }
 .qa-meta { font-size: 11px; margin-top: 2px; }
 .qa-hits { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; }
 .qa-input { flex-wrap: nowrap; align-items: stretch; }

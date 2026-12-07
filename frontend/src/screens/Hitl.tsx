@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ago, api, enc } from "../api";
+import { MdInline, MdView } from "../md";
 import { Err, Tabs, useHunt } from "../ui";
+import { useFileViewer } from "../viewer";
 
 export default function Hitl() {
   const { cur, flash, ask } = useHunt();
@@ -13,6 +15,7 @@ export default function Hitl() {
   const items: any[] = l.data?.[box] || [];
   const f = useQuery({ queryKey: ["hitl", "file", box, sel], queryFn: () => api(`/api/hitl/${box}/${enc(sel!)}`), enabled: !!sel });
   const root = useRef<HTMLDivElement>(null);
+  const [openFile, viewer] = useFileViewer();
   const [cond, setCond] = useState("");
   const [exp, setExp] = useState("24");
   useEffect(() => { setCond(""); setExp("24"); }, [sel]);
@@ -74,7 +77,7 @@ export default function Hitl() {
         </div>
         <div className="col" style={{ overflow: "auto", minHeight: 0 }}>
           {it && <>
-            <div className="row"><b className="amber">{it.title}</b><span className="sp" /><span className="muted">00-hitl/{box}/{it.name}</span></div>
+            <div className="row"><b className="amber"><MdInline text={it.title} /></b><span className="sp" /><span className="muted">00-hitl/{box}/{it.name}</span></div>
             {box === "pending" && (
               <div className="row" style={{ position: "sticky", top: 0, background: "var(--screen)", paddingBottom: 4 }}>
                 <input className="in" style={{ flex: 1 }} placeholder="Conditions, like: max 2 req/s, only api.acme.com" value={cond} onChange={(e) => setCond(e.target.value)} />
@@ -86,7 +89,7 @@ export default function Hitl() {
             {box === "pending" && it.blank && <div className="note ask">The agent is still writing this request: it's the blank template. Approve and Reject wait until it's filled in.</div>}
             {box === "pending" && it.decided?.length > 0 && <div className="note ask">An earlier version of this request, with the same name, is already in {it.decided.map((b: string) => `00-hitl/${b}/`).join(" and ")} (usually: it was decided before the agent finished writing it). Your decision here replaces it.</div>}
             {it.type === "action" && box === "pending" && <div className="note">This sends attack traffic (tier T2). Check the command, hosts, volume and rate before you approve.</div>}
-            <pre style={{ fontSize: 12 }}>{f.data?.text || "…"}</pre>
+            {f.data ? <MdView text={f.data.text} base={`00-hitl/${box}/${it.name}`} file={openFile} /> : <div className="muted">Opening…</div>}
           </>}
         </div>
       </div>

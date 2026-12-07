@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ago, api } from "../api";
+import { MdView } from "../md";
 import { Err, Modal, Tabs, useHunt } from "../ui";
 
 const PLACEHOLDER = `Empty: agents skip HELM. Write plain steering, for example:
@@ -169,7 +170,7 @@ export default function Helm() {
             <button className="btn" onClick={() => setView(null)}>Close</button>
             <button className="btn pri" onClick={() => { setEd({ ...ed, [which]: { text: view.text, base: e?.for === owner(which) ? e.base : doc?.text ?? "", for: owner(which) } }); setView(null); flash("Old version copied into the editor. Save to bring it back."); }}>Copy into the editor</button>
           </>}>
-          <pre style={{ maxHeight: "60vh", overflow: "auto" }}>{view.text || "(empty)"}</pre>
+          {view.text.trim() ? <MdView text={view.text} className="md-scroll" /> : <div className="muted">(empty)</div>}
         </Modal>
       )}
     </div>

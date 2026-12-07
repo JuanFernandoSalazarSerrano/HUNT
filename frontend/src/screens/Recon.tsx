@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ago, api } from "../api";
+import { MdView } from "../md";
 import { JobLog, NeedSession, useGlobal, useHunt, useT } from "../ui";
+import { useFileViewer } from "../viewer";
 import { usePipes, type Pipe } from "../pipes";
 
 export default function Recon() {
@@ -9,6 +11,7 @@ export default function Recon() {
   const qc = useQueryClient();
   const g = useGlobal();
   const sum = useT<any>(cur, "summary", `/api/sessions/${cur}/summary`);
+  const [openFile, viewer] = useFileViewer();
   const jobs = useQuery({ queryKey: ["t", cur, "jobs"], queryFn: () => api(`/api/jobs?target=${cur}`), enabled: !!cur, refetchInterval: 5000 });
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [tun, setTun] = useState({ PROBE_PORTS: "", KATANA_DEPTH: "", STEP_TIMEOUT: "" });
@@ -91,7 +94,9 @@ export default function Recon() {
       {(jobs.data || []).length > 1 && <div className="row">{(jobs.data || []).slice(0, 10).map((j: any) => (
         <span key={j.id} className={"tab" + (j.id === shown ? " on" : "")} onClick={() => setView(j.id)}>{j.label} {j.running ? "▶" : j.rc === 0 ? "✓" : `✗${j.rc}`}</span>))}</div>}
       <h3>SUMMARY.md</h3>
-      <pre className="muted" style={{ fontSize: 12 }}>{sum.data?.text || "No pipeline has run yet. Start with passive recon: it sends nothing to the target."}</pre>
+      {sum.data?.text?.trim() ? <MdView text={sum.data.text} base={`50-targets/${cur}/SUMMARY.md`} file={openFile} />
+                              : <div className="muted">No pipeline has run yet. Start with passive recon: it sends nothing to the target.</div>}
+      {viewer}
     </div>
   );
 }

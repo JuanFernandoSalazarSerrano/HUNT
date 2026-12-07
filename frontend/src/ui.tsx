@@ -2,6 +2,7 @@ import { Component, createContext, useContext, useEffect, useMemo, useRef, useSt
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { api, sse } from "./api";
+import { MdView } from "./md";
 
 export const SCREENS: { code: string; key?: string; title: string; needsSession?: boolean; tail?: boolean }[] = [
   { code: "HOME", key: "F1", title: "Sessions and next moves" },
@@ -207,7 +208,7 @@ export function IntelModal({ q, onClose, onAsk }: { q: string; onClose: () => vo
       {r.data && <>
         {cmds.map((c) => <div key={c} className="soft">$ {c}</div>)}
         {r.data.rc !== 0 && r.data.err && <div className="note red" style={{ whiteSpace: "pre-wrap" }}>{r.data.err}</div>}
-        <pre className="intel">{body || "No answer."}</pre>
+        {body ? <MdView text={body} className="intel" /> : <div className="muted">No answer.</div>}
         <div className="soft">Intel is a lead, never a finding: confirm the version and the vulnerable feature on the service yourself.</div>
       </>}
     </Modal>

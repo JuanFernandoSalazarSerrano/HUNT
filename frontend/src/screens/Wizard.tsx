@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, enc } from "../api";
+import { MdView } from "../md";
 import { fixFor, useHunt } from "../ui";
 
 const STEPS = ["Program", "Details", "Rules", "Scope", "Testing rules", "Autonomy", "Test accounts", "Notes", "Review & create"];
@@ -217,7 +218,9 @@ scope rules: ${c.in_rules} in · ${c.out_rules} out`}</pre>
           {preview?.errors?.length > 0 && <div className="note red">{preview.errors.join(". ")}</div>}
           {!nameOk && <div className="note red">Set a valid session name in step 1.</div>}
           {!scopeN && <div className="note">No in-scope host yet. You can create the session now and add them later in SCOP: until then scope-check refuses every request, so no pipeline or agent runs.</div>}
-          <pre style={{ border: "1px solid var(--rule)", padding: 8, maxHeight: 420, overflow: "auto" }}>{preview?.program || "…"}</pre>
+          <div style={{ border: "1px solid var(--rule)", padding: 8, maxHeight: 420, overflow: "auto" }}>
+            {preview?.program ? <MdView text={preview.program} /> : <span className="muted">…</span>}
+          </div>
           <div className="row">
             <button className="btn go" disabled={busy || !nameOk || preview?.errors?.length > 0} onClick={create}>{busy ? "Creating…" : "Create session"}</button>
             {result?.error && <span className="red">{result.error}</span>}

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, enc } from "../api";
-import { Err, Modal, useHunt } from "../ui";
+import { api } from "../api";
+import { Err, useHunt } from "../ui";
+import { FileModal } from "../viewer";
 import { Md, SectionModal } from "./Ask";
 
 type Turn = { q: string; a: string; state: "running" | "done" | "error" | "stopped"; ts: number; secs?: number; model?: string;
@@ -40,22 +41,6 @@ function doing(steps: string[]): string {
 function journalText(t: Turn): string {
   const lines = t.a.replace(/\r/g, "").split("\n").filter((l) => !/^\s*```/.test(l) && l.trim());
   return [`Asked the teacher: ${t.q.replace(/\s+/g, " ")}`, ...lines].join("\n");
-}
-
-function FileModal({ path, onClose }: { path: string; onClose: () => void }) {
-  const m = /^50-targets\/([^/]+)\/(.+)$/.exec(path);
-  const h = /^00-hitl\/(pending|approved|rejected)\/(.+)$/.exec(path);
-  const url = m ? `/api/sessions/${enc(m[1])}/file?path=${enc(m[2])}` : h ? `/api/hitl/${h[1]}/${enc(h[2])}` : "";
-  const f = useQuery<{ text: string }>({ queryKey: ["teacher-file", url], queryFn: () => api(url), enabled: !!url, retry: false });
-  return (
-    <Modal wide title={path} onClose={onClose}
-      footer={<><span className="soft">Read-only here. {h ? "Decide it in HITL." : "Act on it in its own screen (FIND, HUNT, JRNL…)."}</span>
-        <span className="sp" /><button className="btn ghost" onClick={onClose}>Close</button></>}>
-      {f.isLoading && <div className="muted">Opening…</div>}
-      <Err e={f.error} />
-      {f.data && <pre className="qa-pre" style={{ whiteSpace: "pre-wrap", maxHeight: "62vh", overflow: "auto" }}>{f.data.text}</pre>}
-    </Modal>
-  );
 }
 
 /** AGNT's teacher: a read-only agent you talk to about this session. One conversation per session; follow-ups resume it. */
@@ -208,8 +193,8 @@ export default function Teacher({ cur, preset, clearPreset }: { cur: string; pre
               title="Uses tokens: it reads the files it needs; follow-ups resume the same conversation">Ask the teacher</button>}
       </div>
 
+      {file && <FileModal key={file} path={file} open={setSec} onClose={() => setFile(null)} />}
       {sec && <SectionModal id={sec} onClose={() => setSec(null)} open={setSec} />}
-      {file && <FileModal path={file} onClose={() => setFile(null)} />}
     </div>
   );
 }

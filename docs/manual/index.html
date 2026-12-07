@@ -182,7 +182,7 @@ ol.steps > li > b:first-child { font-family: var(--mono); font-size: 15.5px; }
     <li><a href="#what">What HUNT is</a></li>
     <li><a href="#install">Install and launch</a></li>
     <li><a href="#window">The window</a>
-      <ol><li><a href="#keys">Keys</a></li><li><a href="#cmdline">Command line</a></li><li><a href="#findtext">Find on screen</a></li><li><a href="#feed">Staying current</a></li></ol></li>
+      <ol><li><a href="#keys">Keys</a></li><li><a href="#cmdline">Command line</a></li><li><a href="#findtext">Find on screen</a></li><li><a href="#mdfiles">Reading files</a></li><li><a href="#feed">Staying current</a></li></ol></li>
     <li><a href="#concepts">Core ideas</a>
       <ol><li><a href="#sessions">Sessions</a></li><li><a href="#tiers">Tiers</a></li><li><a href="#scope">Scope</a></li><li><a href="#stop">STOP</a></li>
       <li><a href="#approvals">Approvals</a></li><li><a href="#helm">HELM</a></li><li><a href="#req">req</a></li></ol></li>
@@ -398,6 +398,15 @@ If the window can't be built, <code>hunt</code> says why and starts the older br
 <li>The search follows the screen: when a list refreshes or an answer streams in, the matches update and you stay on the same one.</li>
 </ul>
 <div class="note">SURF and URLS draw only the rows you can see (their lists can be long), so <kbd>Ctrl</kbd>+<kbd>F</kbd> finds text in those rows only. To search a whole list, use its own filter box. Text you're typing in a field isn't searched.</div>
+
+<h3 id="mdfiles">Reading files: formatted, with a Raw switch</h3>
+<p>The Markdown files agents and pipelines write show formatted, not as raw text: headings, tables, lists and checklists, code blocks, and the front matter at the top of a finding or a request as a small table. That's candidates and drafts in FIND, requests in HITL, the journal in JRNL, <code>SUMMARY.md</code> in RECN, old versions in HELM, INTEL answers, the program preview in NEW, the teacher's answers and every file it links to.</p>
+<ul>
+<li><b>Raw</b>, at the top right of each file, shows it exactly as written, character for character. The choice applies to every view and is remembered; <b>Formatted</b> switches back. Use Raw when you need the exact bytes, for example to copy a command from an approval request.</li>
+<li>A workspace path in a file (<code>recon/http/live.txt</code>, <code>00-hitl/pending/…</code>, <code>50-targets/acme/…</code>) or a relative link to evidence opens the file in a window on top, with <b>Back</b> to return. Markdown opens formatted, anything else as text.</li>
+<li>A web link opens in your browser only when you click it, and when its text says something else, the address it really goes to is shown next to it.</li>
+<li>Nothing in a file can run in HUNT. Target content copied into a candidate (an XSS payload, HTML from a response) stays plain text; images are never loaded, so a file can't make HUNT fetch from a target behind <code>req</code>'s back; and HTML comments stay visible, dimmed, so a request can't hide a line from you.</li>
+</ul>
 
 <h3 id="feed">How the window stays current</h3>
 <p>The screens never read files on their own schedule. Every 2 seconds the window's core takes a fingerprint of the folders that matter (each file's name, size and modification time), compares it with the previous one, and tells the screens which <b>areas</b> changed. A screen reloads only when an area it shows has changed. So a file you save in your editor, a request an agent files or a host a pipeline finds appears within about 2 seconds, and a pipeline that writes its log every second doesn't make every screen reload.</p>
@@ -776,7 +785,7 @@ After creating, HUNT reads the files back through the same code the guardrails u
 <figure class="shot"><img src="img/hitl.png" alt="HITL screen: a pending action request from the 403 bypass tester, with Approve and Reject" width="1600" height="950" loading="lazy"></figure>
 <ul>
 <li>Tabs <b>pending</b>, <b>approved</b> and <b>rejected</b> list the files in those <code>00-hitl/</code> folders, for every program, or only the open one with <b>only &lt;session&gt;</b>. Cards are colored by type: ACTION amber, FINDING green, QUESTION blue. An approval past its expiry shows EXPIRED.</li>
-<li>The right side shows the selected file in full. For a pending request: a <b>Conditions</b> field, an <b>expires</b> field in hours (24 by default), <b>Approve (A)</b> and <b>Reject (R)</b>. Both ask for confirmation; reject requires a reason, which the agent reads before proposing something else.</li>
+<li>The right side shows the selected file in full, <a href="#mdfiles">formatted</a> (<b>Raw</b> shows it exactly as written). For a pending request: a <b>Conditions</b> field, an <b>expires</b> field in hours (24 by default), <b>Approve (A)</b> and <b>Reject (R)</b>. Both ask for confirmation; reject requires a reason, which the agent reads before proposing something else.</li>
 <li>For a <b>question</b>, type your answer in the Conditions field and approve: HUNT writes it into the file's Decision section. Reject with a reason to say no.</li>
 <li>Action requests carry a reminder that they send attack traffic. Read the exact command, the host list and the request count before approving.</li>
 <li><b>being written</b> on a card: the agent created the request and is still filling in the template. Approve and Reject wait until it's filled in (the card updates by itself). <code>req</code> also refuses a blank template as an approval.</li>
@@ -787,7 +796,7 @@ After creating, HUNT reads the files back through the same code the guardrails u
 <h3 id="s-find" class="screen-head"><kbd class="f">F8</kbd> <span class="scr">FIND</span> Findings, from candidate to report</h3>
 <figure class="shot"><img src="img/find.png" alt="FIND screen: six columns from candidates to submitted" width="1600" height="950" loading="lazy"></figure>
 <p>A board with six columns, one per folder: <b>Candidates</b> (<code>findings/candidates/</code>), <b>Refuted by validator</b> (<code>findings/refuted/</code>), <b>Validated</b>, <b>Rejected</b>, <b>Report drafts</b> (<code>reports/drafts/</code>) and <b>Submitted</b> (<code>reports/submitted/</code>). Yellow column titles are moves only you make. Each card shows the title, bug class, severity and, for candidates, the validator's verdict (SURVIVED green, REFUTED red, INCONCLUSIVE amber, or "no verdict").</p>
-<figure class="shot"><img src="img/find-open.png" alt="A candidate opened in FIND with Run validator, Mark validated and Reject" width="1600" height="950" loading="lazy"><figcaption>Click a card to read the file. The buttons depend on the column.</figcaption></figure>
+<figure class="shot"><img src="img/find-open.png" alt="A candidate opened in FIND with Run validator, Mark validated and Reject" width="1600" height="950" loading="lazy"><figcaption>Click a card to read the file. It shows <a href="#mdfiles">formatted</a>: the front matter as a table, the request in a code block, the evidence table and the checklist. A path or a link to evidence opens that file on top. The buttons depend on the column.</figcaption></figure>
 <div class="tbl"><table>
 <thead><tr><th>Button</th><th>Where</th><th>Does</th></tr></thead>
 <tbody>
@@ -879,7 +888,7 @@ After creating, HUNT reads the files back through the same code the guardrails u
 
 <h3 id="s-jrnl" class="screen-head"><span class="scr">JRNL</span> Journal and sittings</h3>
 <figure class="shot"><img src="img/jrnl.png" alt="JRNL screen: the open sitting, a new entry box and notes/journal.md" width="1600" height="950" loading="lazy"></figure>
-<p>Shows whether a sitting is open and for how long, with <b>Start sitting</b> or <b>Close sitting</b>. <b>New entry</b> adds a dated note to <code>notes/journal.md</code> (the placeholder suggests Did, Noticed, Next). Below, the whole journal, newest first, including the monitor's daily "New today" entries.</p>
+<p>Shows whether a sitting is open and for how long, with <b>Start sitting</b> or <b>Close sitting</b>. <b>New entry</b> adds a dated note to <code>notes/journal.md</code> (the placeholder suggests Did, Noticed, Next). Below, the whole journal, <a href="#mdfiles">formatted</a>, newest first, including the monitor's daily "New today" entries.</p>
 
 <h3 id="s-paint" class="screen-head"><kbd class="f">F11</kbd> <span class="scr">PAINT</span> Sketch board</h3>
 <figure class="shot"><img src="img/paint.png" alt="PAINT screen with a sketch of two boxes and an arrow" width="1600" height="950" loading="lazy"></figure>
@@ -1223,6 +1232,7 @@ what now?          <span class="c"># the free abc briefing, launches nothing</sp
 <thead><tr><th>You see</th><th>Why, and what to do</th></tr></thead>
 <tbody>
 <tr><td>An agent stopped with "You've hit your … limit"</td><td class="wrap1">Your Claude plan ran out mid-run. Nothing is lost: once the limit has reset, open AGNT and press <b>Continue</b>. If it says Claude Code no longer keeps the conversation (old runs are cleaned up after <code>cleanupPeriodDays</code>, 30 by default), launch a new run.</td></tr>
+<tr><td>A file on screen doesn't look like the file on disk</td><td class="wrap1">HUNT shows Markdown formatted. Press <b>Raw</b> at the top right of the file to see it exactly as written; <b>Formatted</b> switches back. An image shows as <i>[image: …]</i> because HUNT never loads one.</td></tr>
 <tr><td>The teacher says it has no conversation for a run</td><td class="wrap1">Claude Code no longer keeps it (conversations are cleaned up after <code>cleanupPeriodDays</code>, 30 by default), or the run was started from a Claude Code terminal rather than AGNT. The teacher still reads the run's saved log (<code>logs/terminal-job_*.log</code>) and every file the agent wrote.</td></tr>
 <tr><td>Run buttons greyed out</td><td class="wrap1">STOP is on (release it in the status bar), or another job is running for this program: one at a time, except hunters, which run side by side (up to <code>max_hunters</code>). Wait, or press <b>Kill job</b> on RECN.</td></tr>
 <tr><td>"Backend unreachable" in the status bar</td><td class="wrap1">The window's core stopped. Close and run <code>hunt</code> again; read <code>80-terminal/.run/hunt-window.log</code>, or start it with <code>hunt --fg</code> to see errors live.</td></tr>

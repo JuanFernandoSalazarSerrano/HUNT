@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
+import { MdView } from "../md";
 import { NeedSession, useHunt, useT } from "../ui";
+import { useFileViewer } from "../viewer";
 
 export default function Journal() {
   const { cur, flash, ask } = useHunt();
@@ -12,6 +14,7 @@ export default function Journal() {
   const [txt, setTxt] = useState("");
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(i); }, []);
+  const [openFile, viewer] = useFileViewer();
   if (!cur) return <NeedSession />;
   const add = async () => {
     try { await api(`/api/sessions/${cur}/journal`, { body: { text: txt } }); setTxt(""); qc.invalidateQueries({ queryKey: ["t", cur, "journal"] }); flash("Entry added to the journal."); }
@@ -35,7 +38,10 @@ export default function Journal() {
       </label>
       <div><button className="btn pri" disabled={!txt.trim()} onClick={add}>Add entry</button></div>
       <h3>notes/journal.md</h3>
-      <pre>{j.data?.text || "…"}</pre>
+      {j.data ? (j.data.text?.trim() ? <MdView text={j.data.text} base={`50-targets/${cur}/notes/journal.md`} file={openFile} />
+                                     : <div className="muted">The journal is empty. Add the first entry above.</div>)
+              : <div className="muted">Opening…</div>}
+      {viewer}
     </div>
   );
 }

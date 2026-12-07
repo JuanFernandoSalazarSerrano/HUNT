@@ -195,7 +195,10 @@ in, and writes its token to its own `.run/`), so test it only from a full copy o
 `agents.py` · `helmio.py` · `askio.py` · `main.py` (PRXY there only answers "needs the window").
 `frontend/src/` React 18 + Vite + TanStack Query/Table/Virtual: `App.tsx` (tape, clock, F-keys, panes, command line,
 change feed), `ui.tsx` (shared parts + `AREAS_OF`), `pipes.ts` (the pipeline list from `GET /api/pipelines`, which reads
-`pipelines.conf`: `core/src/pipes.rs`, and `backend/app/pipesio.py` for `--old`; RECN, HOME and `RUN` share it), `screens/*.tsx`, `find.tsx` (Ctrl+F: CSS Custom Highlight API, so React's DOM is never touched), `api.ts` (window IPC, or fetch + token in the browser).
+`pipelines.conf`: `core/src/pipes.rs`, and `backend/app/pipesio.py` for `--old`; RECN, HOME and `RUN` share it), `screens/*.tsx`, `find.tsx` (Ctrl+F: CSS Custom Highlight API, so React's DOM is never touched), `md.tsx` (Markdown for every file view and
+answer, built as React elements with no library and no HTML: file content never becomes markup, images are never fetched,
+links show where they go and only http(s) ones open, in the browser; `MdView` adds the Raw switch), `viewer.tsx` (the file
+dialog that links open in, with Back), `api.ts` (window IPC, or fetch + token in the browser).
 Both versions reuse `abc.py --json`, `req.parse_program`, `scope-check` and the pipelines.
 JSON Lines files (`httpx_*.jsonl`, `nuclei_*.jsonl`, `blocks.jsonl`…) are split on `\n` only, never with
 `splitlines`: a raw U+0085 or U+2028 inside a JSON string (a Windows-1252 "…" read as Latin-1 becomes U+0085) would
