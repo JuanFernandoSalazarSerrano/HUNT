@@ -58,7 +58,7 @@ If the window can't be built, `hunt` says why and starts the browser version.
 | F3 | RECN | run the free pipelines (live log, kill), edit their list (`pipelines.conf`), SUMMARY.md. Tunables include `FUZZ_WORDLIST` (a picker lists SecLists, dirb, `20-resources/wordlists/` and the session's `wordlists/`, from `content.py wordlists`) and `FUZZ_MAX_HOSTS` for the **content** pipeline; ticking its `--ai` asks first. `config.json`: `routes_model`, `routes_effort` (default `low`) for `--ai` |
 | F4 | SURF | live hosts (NEW / 403 / BLOCKED filters, → REQ, +HUNT, click a tech → its known CVEs), nuclei hits |
 | F5 | URLS | JS endpoints, params, URLs, subdomains, CNAMEs, secret **leads** |
-| F6 | HUNT | `notes/attack-surface.md` as an editable, reorderable table |
+| F6 | HUNT | `notes/attack-surface.md` as an editable table: drag a row by its rank to reorder |
 | F7 | HITL | approvals queue: **A**pprove (conditions, expiry) / **R**eject (reason) |
 | F8 | FIND | candidates → validator → validated/rejected (+ lesson) → drafts → submitted |
 | F9 | AGNT | launch a Claude agent: preview prompt + cost, then confirm. Permissions: what agents may run headless without asking (edit, defaults), what's always locked; commands a run had refused, with Allow buttons. **teacher** tab: a read-only agent you talk to about the other agents' work on the session (see below) |

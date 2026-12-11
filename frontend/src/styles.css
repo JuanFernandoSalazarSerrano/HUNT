@@ -203,6 +203,14 @@ table.t th.n, table.t td.n { text-align: right; }
 table.t td { padding: 2px 8px; border-bottom: 1px solid var(--rule-soft); vertical-align: top; }
 table.t tbody tr:hover td { background: #0d1626; }
 table.t tr.sel td { background: var(--sel); }
+/* HUNT: the rank is the drag handle (dots go amber on the row you point at); the dragged row is the selection */
+.grip { display: inline-flex; align-items: center; gap: 7px; min-height: 23px; padding: 0 4px; background: none; border: 1px solid transparent; color: var(--amber); cursor: grab; touch-action: none; user-select: none; }
+.grip i { width: 6px; height: 12px; background-image: radial-gradient(circle, var(--muted) 1px, transparent 1.4px); background-size: 3px 3px; }
+table.t tbody tr:hover .grip i, .grip:focus i, table.t tr.drag .grip i { background-image: radial-gradient(circle, var(--amber) 1px, transparent 1.4px); }
+.grip:focus { outline: none; border-color: var(--amber); }
+table.t tbody tr.drag td { background: var(--sel); }
+table.t tr.drag td:first-child { box-shadow: inset 2px 0 0 var(--amber); }
+body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; }
 .vlist { position: relative; }
 .vrow { position: absolute; left: 0; right: 0; display: grid; align-items: center; padding: 0 8px; border-bottom: 1px solid var(--rule-soft); white-space: nowrap; overflow: hidden; }
 .vrow:hover { background: #0d1626; }
