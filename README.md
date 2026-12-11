@@ -125,7 +125,7 @@ role file, CLAUDE.md and AGENTS.md load, plus the flags `../agentperms.py` build
 - `--append-system-prompt`: a short note that the run is headless; don't retry or work around a refused command, list it.
 - `--allowedTools …`: what agents may run without asking. Headless runs can't answer a permission prompt, so anything else
   is refused. The list is `agent_allow` in `config.json`, edited in AGNT → Permissions; without it, the defaults:
-  req and the guardrail scripts, `@pipelines` (every script in pipelines.conf), read-only helpers
+  req, `fetcherandcleaner` (reads pages through req) and the guardrail scripts, `@pipelines` (every script in pipelines.conf), read-only helpers
   (echo, date, grep, head, tail, cut, tr, wc, sha256sum), anew/uro/jq/gau/secctx and the T1 tools
   (subfinder, dnsx, httpx, tlsx, katana, cariddi, nuclei, aquatone, arjun, linkfinder, secretfinder, gotator). Each name
   becomes one rule per way it's typed (`req`, `command req`, `10-tools/bin/req`, the full path, `python3 <script>`…).

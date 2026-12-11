@@ -552,7 +552,8 @@ async fn agnt() {
     assert!(argv.iter().any(|x| x.starts_with("Read(//") && x.ends_with("80-terminal/.run/asks/**)")), "answers can't be read or forged");
     let (a, dn) = (pos("--allowedTools"), pos("--disallowedTools"));
     let allow = &argv[a + 1..dn];
-    for want in ["Bash(req *)", "Bash(10-tools/bin/req *)", "Bash(python3 30-automation/scripts/scope-check.py *)", "Bash(echo *)",
+    for want in ["Bash(req *)", "Bash(10-tools/bin/req *)", "Bash(fetcherandcleaner *)", "Bash(10-tools/bin/fetcherandcleaner *)",
+                 "Bash(python3 30-automation/scripts/scope-check.py *)", "Bash(echo *)",
                  "Bash(date *)", "Bash(command grep *)", "Bash(command head *)"] {
         assert!(allow.iter().any(|x| x == want), "{want} not allowed: {allow:?}");
     }

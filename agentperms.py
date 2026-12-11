@@ -46,6 +46,7 @@ PERM_WAIT = 900                                     # seconds an agent waits for
 DEFAULT_ALLOW = [
     # guardrails: they check scope, STOP, rate and tier themselves
     "req",
+    "fetcherandcleaner",    # reads through req; --ref refuses targets and private addresses itself
     "30-automation/scripts/scope-check.py",
     "30-automation/scripts/helm.py",
     "30-automation/scripts/hitl-request.sh",
