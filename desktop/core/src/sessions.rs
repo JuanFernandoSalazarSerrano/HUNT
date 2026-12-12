@@ -374,6 +374,71 @@ pub fn create(w: &Wizard) -> R<Value> {
     Ok(Value::Object(res))
 }
 
+/// Create a freeroam session (AGENTS.md §13): one click, name + optional targets, no wizard.
+/// Same folder and move as `create`, but program.md / scope come from the freeroam renderers.
+pub fn create_freeroam(name: &str, targets: &[String]) -> R<Value> {
+    let name = name.trim().to_string();
+    if !valid_name(&name) {
+        return err(400, "name must be lowercase [a-z0-9._-], max 63 chars");
+    }
+    let tp = p().targets.join(&name);
+    if tp.exists() || fs::symlink_metadata(&tp).is_ok() || p().hunts.join(&name).exists() {
+        return err(409, format!("a session named {name} already exists"));
+    }
+    let argv = vec![
+        p().root.join("30-automation/scripts/new-target.sh").to_string_lossy().into_owned(),
+        name.clone(),
+        "freeroam".to_string(),
+    ];
+    let (rc, out, er) = util::run_cmd(&argv, &p().root, None, 60).or500()?;
+    if rc != Some(0) {
+        let why = if er.trim().is_empty() { out.trim().to_string() } else { er.trim().to_string() };
+        return err(500, format!("new-target.sh failed: {why}"));
+    }
+    move_to_hunts(&name)?;
+    let t = p().targets.join(&name);
+    fs::write(t.join("program.md"), pf::render_freeroam(&name)).or500()?;
+    fs::write(t.join("scope/in-scope.txt"), pf::freeroam_scope_in(&name, targets)).or500()?;
+    fs::write(t.join("scope/out-of-scope.txt"), pf::scope_file("out", &name, &[])).or500()?;
+    let sdir = p().secrets.join("targets");
+    if !sdir.is_dir() {
+        fs::create_dir_all(&sdir).or500()?;
+        fs::set_permissions(&sdir, fs::Permissions::from_mode(0o700)).or500()?;
+    }
+    let sec = sdir.join(format!("{name}.env"));
+    {
+        use std::io::Write;
+        let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&sec).or500()?;
+        f.write_all(pf::secrets_env(&name, &[]).as_bytes()).or500()?;
+    }
+    fs::set_permissions(&sec, fs::Permissions::from_mode(0o600)).or500()?;
+    let mut m = Map::new();
+    m.insert("created".into(), json!(now()));
+    m.insert("wizard_version".into(), json!(1));
+    m.insert("freeroam".into(), json!(true));
+    m.insert("sittings".into(), json!([]));
+    m.insert("events".into(), json!([]));
+    save_meta(&t, &m).or500()?;
+    let n = targets.iter().filter(|x| !x.trim().is_empty()).count();
+    journal_insert(
+        &t,
+        &format!(
+            "## {} · terminal\n- Did: freeroam session created ({n} target{} named; every host in scope, no approvals, AGENTS.md §13)\n- Next: go — e.g. `recon-active.sh {name}`, a hunter, or req/fetcherandcleaner straight at a box\n",
+            util::today("%Y-%m-%d"),
+            if n == 1 { "" } else { "s" },
+        ),
+    )
+    .or500()?;
+    let mut res = Map::new();
+    res.insert("name".into(), json!(name));
+    res.insert("freeroam".into(), json!(true));
+    res.insert("check".into(), verify(&name, None)?);
+    if let Value::Object(loc) = location(&name) {
+        res.extend(loc);
+    }
+    Ok(Value::Object(res))
+}
+
 /// What req and scope-check read from the session (through bridge.py, so the parsers are the originals).
 pub fn bridge(args: &[&str], stdin: Option<&str>) -> R<Value> {
     let script = p().term.join("desktop/bridge.py");

@@ -160,6 +160,16 @@ def create(w: Wizard):
     return sessions.create(w)
 
 
+class FreeroamBody(BaseModel):
+    name: str
+    targets: list[str] = []
+
+
+@app.post("/api/sessions/freeroam")
+def create_freeroam(b: FreeroamBody):
+    return sessions.create_freeroam(b.name, b.targets)
+
+
 @app.post("/api/sessions/{t}/adopt")
 def adopt(t: str):
     return sessions.adopt(t)

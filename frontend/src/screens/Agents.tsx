@@ -20,9 +20,12 @@ const aboutRun = (label: string, id: string) =>
   `Walk me through the ${label} run (job ${id}): what it tried, what it found, what was blocked or refused, and what I should check myself.`;
 
 type Refused = { id?: string; tool: string; what: string };
+type PermEntry = { entry: string; kind: string; ok: boolean; found: boolean; paths: string[]; why: string; risky?: string };
 type Perms = {
   allow: string[]; custom: boolean; defaults: string[]; risky: Record<string, string>; locked: string[]; noread: string[];
-  entries: { entry: string; kind: string; ok: boolean; found: boolean; paths: string[]; why: string; risky?: string }[];
+  entries: PermEntry[];
+  // freeroam sessions only (AGENTS.md §13): added to `allow` for runs on a lab/CTF session
+  lab: string[]; lab_custom: boolean; lab_defaults: string[]; lab_entries: PermEntry[];
   rules: { allow: number; deny: number }; root: string; home: string; add_dirs: string[];
 };
 
@@ -105,10 +108,25 @@ function shortArgv(argv: string[]): string {
   return out.join(" ");
 }
 
-function PermsBox({ open, setOpen, p, save }: { open: boolean; setOpen: (b: boolean) => void; p?: Perms; save: (allow: string[] | null) => Promise<boolean> }) {
+function EntryTags({ entries }: { entries: PermEntry[] }) {
+  return (
+    <div>
+      {entries.map((e) => (
+        <span key={e.entry} className={"tag" + (!e.ok ? " bad" : !e.found ? " miss" : e.risky ? " risky" : "")}
+          title={!e.ok || !e.found ? e.why : e.kind === "pipelines" ? `the ${e.paths.length} pipelines in pipelines.conf` : e.risky ? `${e.paths.join(", ")} · ${e.risky}` : e.paths.join(", ")}>
+          {e.entry === "@pipelines" ? `@pipelines (${e.paths.length})` : e.entry}{!e.ok ? " ✗" : !e.found ? " ?" : ""}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function PermsBox({ open, setOpen, p, save }: { open: boolean; setOpen: (b: boolean) => void; p?: Perms; save: (lines: string[] | null, lab?: boolean) => Promise<boolean> }) {
   const [edit, setEdit] = useState<string | null>(null);
+  const [lab, setLab] = useState(false);       // the editor holds the freeroam lab list
   if (!p) return null;
   const bad = p.entries.filter((e) => !e.ok || !e.found);
+  const labBad = (p.lab_entries || []).filter((e) => !e.ok || !e.found);
   return (
     <div className="perms">
       <div className="row" style={{ alignItems: "center" }}>
@@ -130,18 +148,23 @@ function PermsBox({ open, setOpen, p, save }: { open: boolean; setOpen: (b: bool
           </div>
           {edit === null ? (
             <>
-              <div>
-                {p.entries.map((e) => (
-                  <span key={e.entry} className={"tag" + (!e.ok ? " bad" : !e.found ? " miss" : e.risky ? " risky" : "")}
-                    title={!e.ok || !e.found ? e.why : e.kind === "pipelines" ? `the ${e.paths.length} pipelines in pipelines.conf` : e.risky ? `${e.paths.join(", ")} · ${e.risky}` : e.paths.join(", ")}>
-                    {e.entry === "@pipelines" ? `@pipelines (${e.paths.length})` : e.entry}{!e.ok ? " ✗" : !e.found ? " ?" : ""}
-                  </span>
-                ))}
-              </div>
+              <EntryTags entries={p.entries} />
               {bad.map((e) => <div key={e.entry} className="note">{e.entry}: {e.why}. It's ignored until fixed.</div>)}
               <div className="row">
-                <button className="btn sm" onClick={() => setEdit(p.allow.join("\n"))}>Edit list</button>
+                <button className="btn sm" onClick={() => { setLab(false); setEdit(p.allow.join("\n")); }}>Edit list</button>
                 {p.custom && <button className="btn sm" onClick={() => save(null)}>Back to the defaults</button>}
+              </div>
+              <div className="free-perms">
+                <div className="muted"><b className="free-word">Freeroam sessions also get</b> ({p.lab_custom ? "your lab list" : "the default lab list"}):
+                  the T2 tools a lab or CTF needs, since T2 needs no approval there (AGENTS.md §13). Only runs on a freeroam session
+                  get them; <b>Always allow</b> on a freeroam run adds here, never to the list above, so a tool you allow in a lab is
+                  never allowed on a bug-bounty program. Saved in <code>config.json</code> → <code>agent_allow_freeroam</code>.</div>
+                <EntryTags entries={p.lab_entries || []} />
+                {labBad.map((e) => <div key={e.entry} className="note">{e.entry}: {e.why}. It's ignored until fixed.</div>)}
+                <div className="row">
+                  <button className="btn sm" onClick={() => { setLab(true); setEdit((p.lab || []).join("\n")); }}>Edit lab list</button>
+                  {p.lab_custom && <button className="btn sm" onClick={() => save(null, true)}>Lab list back to the defaults</button>}
+                </div>
               </div>
               <details>
                 <summary className="muted">Always locked, whatever the list says ({p.rules.deny} rules)</summary>
@@ -154,14 +177,15 @@ function PermsBox({ open, setOpen, p, save }: { open: boolean; setOpen: (b: bool
             </>
           ) : (
             <div className="col">
-              <div className="muted">One per line: a command name (<code>httpx</code>), a script under <code>10-tools/</code> or <code>30-automation/</code>,
+              <div className="muted">{lab && <><b className="free-word">Freeroam lab list:</b> added to the main list only for runs on a freeroam session. </>}
+                One per line: a command name (<code>httpx</code>), a script under <code>10-tools/</code> or <code>30-automation/</code>,
                 or <code>@pipelines</code> (every pipeline in pipelines.conf). Lines starting with # are ignored.</div>
-              <textarea className="in" style={{ minHeight: 220, fontSize: 12 }} value={edit} spellCheck={false} aria-label="Commands agents may run"
+              <textarea className="in" style={{ minHeight: 220, fontSize: 12 }} value={edit} spellCheck={false} aria-label={lab ? "Commands agents may also run on a freeroam session" : "Commands agents may run"}
                 onChange={(e) => setEdit(e.target.value)} />
               <div className="row">
-                <button className="btn pri sm" onClick={async () => { if (await save(edit.split("\n"))) setEdit(null); }}>Save list</button>
+                <button className="btn pri sm" onClick={async () => { if (await save(edit.split("\n"), lab)) setEdit(null); }}>{lab ? "Save lab list" : "Save list"}</button>
                 <button className="btn sm" onClick={() => setEdit(null)}>Cancel</button>
-                <button className="btn sm" onClick={() => setEdit(p.defaults.join("\n"))}>Fill in the defaults</button>
+                <button className="btn sm" onClick={() => setEdit((lab ? p.lab_defaults : p.defaults).join("\n"))}>Fill in the defaults</button>
               </div>
             </div>
           )}
@@ -171,9 +195,9 @@ function PermsBox({ open, setOpen, p, save }: { open: boolean; setOpen: (b: bool
   );
 }
 
-function RefusedNote({ refused, p, title, allow }: { refused: Refused[]; p?: Perms; title: string; allow: (names: string[]) => void }) {
+function RefusedNote({ refused, p, title, allow, lab }: { refused: Refused[]; p?: Perms; title: string; allow: (names: string[]) => void; lab?: boolean }) {
   if (!refused.length) return null;
-  const have = new Set(p?.allow || []);
+  const have = new Set([...(p?.allow || []), ...(lab ? p?.lab || [] : [])]);
   return (
     <div className="note red">
       <b>{title}: {refused.length} {refused.length === 1 ? "command was" : "commands were"} refused</b> (you said no, nobody answered
@@ -190,7 +214,7 @@ function RefusedNote({ refused, p, title, allow }: { refused: Refused[]; p?: Per
               {r.tool === "Bash" && !names.length && <span className="muted">{(tr && "lines like this (a loop, $(…), a $VARIABLE, a VAR=value prefix, a cd, a quote trick) can't be checked ahead, so they always come to you as a question while the agent runs: nothing to add to the list") || "already on the list (if it's refused again: a locked file, a shell trick, or a name HUNT can't find)"}</span>}
               {names.map((n) => (
                 <button key={n} className={"btn sm" + (p?.risky[n] ? " danger" : "")} onClick={() => allow([n])}
-                  title={p?.risky[n] ? `Careful: ${n} ${p.risky[n]}` : `Add ${n} to the list`}>Allow {n}</button>
+                  title={(p?.risky[n] ? `Careful: ${n} ${p.risky[n]}. ` : "") + (lab ? `Add ${n} to the freeroam lab list (bug-bounty sessions still ask)` : `Add ${n} to the list`)}>Allow {n}{lab ? " in labs" : ""}</button>
               ))}
             </div>
           );
@@ -220,7 +244,8 @@ function Asks({ asks, answer }: { asks: any[]; answer: (q: any, decision: string
               <button className="btn go sm" onClick={() => answer(q, "once", note)}>Allow once</button>
               {q.tool === "Bash" && q.plain && q.missing?.length > 0 && (
                 <button className={"btn sm" + (risky.length ? " danger" : "")} onClick={() => answer(q, "always", note)}
-                  title="Allow it now and add it to the Permissions list: this run and later ones won't ask again">Always allow {q.missing.join(", ")}</button>
+                  title={q.freeroam ? "Allow it now and add it to the freeroam lab list: later runs on freeroam sessions won't ask again; bug-bounty sessions still ask"
+                    : "Allow it now and add it to the Permissions list: this run and later ones won't ask again"}>Always allow {q.missing.join(", ")}{q.freeroam ? " in labs" : ""}</button>
               )}
               <button className="btn danger sm" onClick={() => answer(q, "deny", note)}>Deny</button>
               <input className="in" style={{ flex: 1, minWidth: 260 }} placeholder="Note for the agent (optional): why not, or what to do instead" value={note} maxLength={500}
@@ -248,6 +273,8 @@ export default function Agents() {
   const g = useGlobal();
   const o = useT<any>(cur, "agents", `/api/sessions/${cur}/agents`);
   const pq = useQuery<Perms>({ queryKey: ["agentperms"], queryFn: () => api("/api/agents/permissions") });
+  const sq = useQuery<any>({ queryKey: ["sessions"], queryFn: () => api("/api/sessions") });
+  const curFree = !!(sq.data?.sessions || []).find((x: any) => x.target === cur)?.freeroam;   // AGENTS.md §13
   const [agent, setAgent] = useState("mapper");
   const [cls, setCls] = useState("");
   const [text, setText] = useState("");
@@ -277,24 +304,27 @@ export default function Agents() {
     : agent === "hunter" && runs.length >= maxHunters ? `${runs.length} hunters are running: the most at once is ${maxHunters} (max_hunters in 80-terminal/config.json).` : "";
   const after = job ? afters[job.id] : null;
 
-  /** Save the list (null = back to the defaults). Entries that hand agents a way around the rules need a yes first. */
-  const save = async (lines: string[] | null): Promise<boolean> => {
+  /** Save the list (null = back to the defaults), or with lab the freeroam lab list. Entries that hand agents a way
+   *  around the rules need a yes first. */
+  const save = async (lines: string[] | null, lab = false): Promise<boolean> => {
     let allow: string[] | null = null;
     if (lines) {
       allow = lines.map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
-      const risky = allow.filter((n) => p?.risky[n] && !p.allow.includes(n));
+      const had = lab ? p?.lab || [] : p?.allow || [];
+      const risky = allow.filter((n) => p?.risky[n] && !had.includes(n));
       if (risky.length) {
         const ok = await ask({
-          title: `Let agents run ${risky.join(", ")} without asking?`, ok: "Allow anyway", danger: true,
+          title: `Let agents run ${risky.join(", ")} without asking${lab ? " on freeroam sessions" : ""}?`, ok: "Allow anyway", danger: true,
           body: <div className="col">{risky.map((n) => <div key={n}><code>{n}</code> {p!.risky[n]}.</div>)}
-            <div className="muted">Agents would no longer be held to req and the scope check for this. You can remove it again here.</div></div>,
+            <div className="muted">Agents would no longer be held to req and the scope check for this{lab ? " in your labs" : ""}. You can remove it again here.</div></div>,
         });
         if (!ok) return false;
       }
     }
     try {
-      await api("/api/agents/permissions", { method: "PUT", body: allow ? { allow } : { reset: true } });
-      flash(allow ? "Agent permissions saved" : "Agent permissions back to the defaults");
+      const body = lab ? (allow ? { lab: allow } : { lab_reset: true }) : (allow ? { allow } : { reset: true });
+      await api("/api/agents/permissions", { method: "PUT", body });
+      flash((lab ? "Freeroam lab list" : "Agent permissions") + (allow ? " saved" : " back to the defaults"));
       qc.invalidateQueries({ queryKey: ["agentperms"] });
       return true;
     } catch (e: any) { flash(e.message, true); return false; }
@@ -311,13 +341,18 @@ export default function Agents() {
     }
     try {
       await api(`/api/agents/asks/${q.id}`, { body: { decision, message: note } });
-      flash(decision === "deny" ? "Refused: the agent carries on without it" : decision === "always" ? `Allowed, and added to the list` : "Allowed once");
+      flash(decision === "deny" ? "Refused: the agent carries on without it" : decision === "always" ? (q.freeroam ? "Allowed, and added to the freeroam lab list" : "Allowed, and added to the list") : "Allowed once");
       qc.invalidateQueries({ queryKey: ["asks"] });
       if (decision === "always") qc.invalidateQueries({ queryKey: ["agentperms"] });
     } catch (e: any) { flash(e.message, true); qc.invalidateQueries({ queryKey: ["asks"] }); }
   };
   const allowNames = (names: string[]) => {
     if (!p) return;
+    if (curFree) {   // a freeroam session's Allow goes to the lab list: it must never unlock a bug-bounty program
+      const badLab = new Set((p.lab_entries || []).filter((e) => !e.ok).map((e) => e.entry));
+      save([...p.lab.filter((n) => !badLab.has(n)), ...names.filter((n) => !p.lab.includes(n))], true);
+      return;
+    }
     const bad = new Set(p.entries.filter((e) => !e.ok).map((e) => e.entry));
     save([...p.allow.filter((n) => !bad.has(n)), ...names.filter((n) => !p.allow.includes(n))]);
   };
@@ -331,7 +366,7 @@ export default function Agents() {
         body: <div className="col">
           <div className="kv"><span>Cost</span><b className={pre.cost === "HIGH" ? "red" : ""}>{pre.cost} (Claude tokens)</b><span>Turn limit</span><span>{d?.config?.max_turns}</span></div>
           <div><span className="amber">Prompt</span><pre>{pre.prompt}</pre></div>
-          <div className="muted">It may run {pre.allow?.length ?? "?"} commands without asking (AGNT → Permissions). Anything else comes to you as a question while it waits; human-only files stay locked.</div>
+          <div className="muted">It may run {pre.allow?.length ?? "?"} commands without asking{curFree ? `, plus the ${p?.lab?.length ?? "?"} on the freeroam lab list` : ""} (AGNT → Permissions). Anything else comes to you as a question while it waits; human-only files stay locked.</div>
           <div className="muted">Command: <code>{shortArgv(pre.argv)}</code><br />cwd: {pre.cwd}</div>
           {agent === "validator" && <div className="note">The validator gets only the target and the file path, never the hunter's reasoning.</div>}
           <div className="muted">Launching counts as your explicit request under CLAUDE.md. The free pipelines cost nothing.</div>
@@ -442,7 +477,7 @@ export default function Agents() {
           {" "}<button className="btn sm" onClick={() => teach(last.label, last.id)} title="Open the teacher with a question about this run">Ask the teacher about it</button>
         </div>
       )}
-      <RefusedNote refused={lastRefused} p={p} allow={allowNames}
+      <RefusedNote refused={lastRefused} p={p} allow={allowNames} lab={curFree}
         title={`Last agent run (${last?.label}${last?.ended ? ", " + ago(last.ended) + " ago" : ""})`} />
       {after?.now && (
         <div className={"note" + (after.now.pending > after.before.pending || after.now.blocks > after.before.blocks || jobRefused.length ? " red" : " green")}>
@@ -450,7 +485,7 @@ export default function Agents() {
           {after.now.blocks > after.before.blocks && " Hosts got BLOCKED: the result is incomplete, not \"nothing found\"."}
         </div>
       )}
-      <RefusedNote refused={jobRefused} p={p} allow={allowNames} title="This run" />
+      <RefusedNote refused={jobRefused} p={p} allow={allowNames} lab={curFree} title="This run" />
       {job && <><h3 className="row">{job.label} · {job.running === false || job.ended ? `rc=${job.rc}` : "running"}{jobRefused.length > 0 && <span className="red"> · {jobRefused.length} refused</span>}
         {job.meta?.limit && <span className="amber"> · stopped by your usage limit</span>}
         <span className="sp" />{agentRuns.some((j) => j.id === job.id) && <button className="btn danger sm" onClick={() => kill(job.id)}>Kill {job.label}</button>}

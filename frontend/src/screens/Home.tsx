@@ -92,8 +92,8 @@ export default function Home() {
           <tbody>
             {list.map((x) => (
               <tr key={x.target} className={x.target === cur ? "sel" : ""} onClick={() => setCur(x.target)} style={{ cursor: "pointer" }}>
-                <td className="name">{x.target}{x.sitting_open && <span className="green" title="Sitting open"> ●</span>}</td>
-                <td className={x.status === "active" ? "green" : "muted"}>{x.status} <span className="soft">{x.tier}</span></td>
+                <td className="name">{x.target}{x.sitting_open && <span className="green" title="Sitting open"> ●</span>}{x.freeroam && <span className="tag free" title="Freeroam: lab/CTF, no scope limits or approvals (AGENTS.md §13)">FREE</span>}</td>
+                <td className={x.status === "active" ? "green" : "muted"}>{x.freeroam ? "freeroam" : <>{x.status} <span className="soft">{x.tier}</span></>}</td>
                 <td className="n">{x.subdomains}{d(x.new_subs)}</td>
                 <td className="n">{x.live}{d(x.new_live)}</td>
                 <td className="n">{x.urls}</td>

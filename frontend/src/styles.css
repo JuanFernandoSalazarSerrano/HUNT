@@ -55,6 +55,13 @@ code { color: var(--soft); }
 .stopkey { border: 0; border-left: 1px solid var(--rule); background: #2a0604; color: #ffb3ad; font-weight: 600; padding: 0 16px; cursor: pointer; }
 .stopkey:hover { background: #4a0a06; }
 .stopkey.on { background: var(--down); color: #000; }
+/* Freeroam (AGENTS.md §13): one-click lab/CTF session. Cyan accent — clearly not the red STOP key. */
+.freekey { border: 0; border-left: 1px solid var(--rule); background: #052630; color: #8fe3ff; font-weight: 600; padding: 0 14px; cursor: pointer; letter-spacing: .5px; }
+.freekey:hover { background: #0a3d4d; }
+.tag.free { background: #052630; color: #8fe3ff; border: 1px solid #0a3d4d; margin-left: 6px; }
+.free-box { display: flex; align-items: center; gap: 12px; justify-content: space-between; border: 1px solid #0a3d4d; background: #041e26; padding: 8px 10px; margin-bottom: 12px; }
+.free-box b { color: #8fe3ff; }
+.note.free-note { border-color: var(--link); color: #cdebff; }
 
 /* ── the tape ───────────────────────────────────────────── */
 .tape { position: relative; height: 22px; overflow: hidden; border-bottom: 1px solid var(--rule); background: #050505; }
@@ -416,3 +423,6 @@ code.refused { max-width: 70ch; overflow: hidden; text-overflow: ellipsis; white
 /* AGNT: an agent waiting for a yes or no */
 .note.ask { border-left-color: var(--amber, #ffa028); }
 .note.ask .ask-what { max-height: 12em; overflow: auto; white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
+/* AGNT → Permissions: the freeroam lab list (AGENTS.md §13), same cyan as the FREE key */
+.free-perms { border-left: 2px solid #0a3d4d; padding: 4px 0 4px 10px; margin-top: 6px; }
+.free-word { color: #8fe3ff; }

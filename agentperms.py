@@ -8,14 +8,20 @@ and adds fixed --disallowedTools rules that lock the human-only files (AGENTS.md
 acceptEdits can't be used to write into 00-hitl/approved/, a HELM.md, program.md, scope/ or this config.
 
     agentperms.py show [--hunts DIR]          JSON: the list, each entry checked, the locked paths, rule counts
-    agentperms.py argv [--hunts DIR]          JSON: {"args": [...]}, the flags AGNT adds to every `claude -p`
-    agentperms.py set  [--hunts DIR] < JSON   {"allow": [...]} or {"reset": true}: save to config.json, keep history
+    agentperms.py argv [--hunts DIR] [--target T]   JSON: {"args": [...]}, the flags AGNT adds to every `claude -p`
+    agentperms.py set  [--hunts DIR] < JSON   {"allow": [...]} or {"reset": true}, {"lab": [...]} or {"lab_reset": true}:
+                                              save to config.json, keep history
     agentperms.py asks                        JSON: the permission requests agents are waiting on (permbridge.py)
     agentperms.py answer < JSON               {"id", "decision": once|always|deny, "message"}: answer one
 
 Live asks: every run also gets permbridge.py as Claude Code's --permission-prompt-tool. Whatever the rules don't
 already allow (and the locks don't refuse) comes to the human in AGNT while the agent waits; the answer goes straight
 back. "always" adds the line's programs to the list, so the rest of the run (and every later run) skips the question.
+
+Freeroam (AGENTS.md section 13): a run on a freeroam session (the human's lab or CTF) also gets the lab list
+(config.json → agent_allow_freeroam, or DEFAULT_LAB): the T2 tools a lab needs (nmap, sqlmap, ffuf…), since T2 needs no
+approval there. "always" answered for a freeroam run adds to the lab list, never to the main one, so a tool allowed in
+a lab never becomes allowed on a bug-bounty program.
 
 One implementation for both backends (HUNT's window and `hunt --old`), like programmd.py.
 Limits, said plainly: a rule matches the start of a command, so it can't see flags (an allowed `nuclei` may run any
@@ -39,6 +45,7 @@ ROOT = HERE.parent                                # the workspace (Tools/)
 CONFIG = HERE / "config.json"
 HISTORY = HERE / ".config-history"
 KEY = "agent_allow"
+LAB_KEY = "agent_allow_freeroam"                    # what agents may also run on a freeroam session (AGENTS.md §13)
 ASKS = HERE / ".run" / "asks"                       # permbridge.py's questions and HUNT's answers (locked for agents)
 PERM_WAIT = 900                                     # seconds an agent waits for an answer (config.json perm_wait)
 
@@ -59,6 +66,15 @@ DEFAULT_ALLOW = [
     "subfinder", "dnsx", "httpx", "tlsx", "katana", "cariddi", "nuclei", "aquatone", "arjun",
     "linkfinder", "secretfinder", "gotator",
 ]
+
+# Freeroam sessions only (the human's labs and CTFs, AGENTS.md section 13): added to the list above for those runs.
+# Payload and scanning tools, since T2 needs no approval there. Not here on purpose (add them yourself if a lab needs
+# them): interpreters and curl (they skip req's logging), masscan and hydra (floods and brute force, rarely what a box
+# needs and easy to aim at shared CTF infrastructure).
+DEFAULT_LAB = ["nmap", "sqlmap", "dalfox", "commix", "ffuf", "feroxbuster", "gobuster", "x8", "wpscan", "nikto",
+               "whatweb", "wapiti"]
+FREEROAM_RE = re.compile(r"^\|\s*Mode\s*\|\s*\**\s*freeroam\b", re.M | re.I)
+TARGET_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
 
 # Allowed if you insist, after a warning: each one lets an agent do far more than its name suggests.
 # shell builtins that run whatever follows them: never an entry. `command <name>` is added for every name on the list.
@@ -149,6 +165,33 @@ def current() -> tuple[list[str], bool]:
     if isinstance(v, list):
         return [str(x) for x in v], True
     return list(DEFAULT_ALLOW), False
+
+
+def current_lab() -> tuple[list[str], bool]:
+    """(the freeroam lab list in force, True when it's yours from config.json rather than DEFAULT_LAB)."""
+    v = read_config().get(LAB_KEY)
+    if isinstance(v, list):
+        return [str(x) for x in v], True
+    return list(DEFAULT_LAB), False
+
+
+def is_freeroam(target: str | None) -> bool:
+    """A freeroam session: its program.md carries `| Mode | **freeroam** |` (HUNT's FREE key writes it)."""
+    if not target or not TARGET_RE.match(target):
+        return False
+    try:
+        return bool(FREEROAM_RE.search((ROOT / "50-targets" / target / "program.md").read_text(errors="replace")))
+    except OSError:
+        return False
+
+
+def allowed_for(target: str | None) -> list[str]:
+    """The list a run on this session gets: the main list, plus the lab list on a freeroam session."""
+    allow, _ = current()
+    if is_freeroam(target):
+        lab, _ = current_lab()
+        allow = allow + [x for x in lab if x not in allow]
+    return allow
 
 
 def _pipes():
@@ -286,8 +329,8 @@ def perm_wait() -> int:
     return max(30, min(3600, n))
 
 
-def flags(hunts: Path | None) -> list[str]:
-    allow, _ = current()
+def flags(hunts: Path | None, target: str | None = None) -> list[str]:
+    allow = allowed_for(target)
     args: list[str] = []
     if hunts:
         args += ["--add-dir", str(hunts)]
@@ -303,12 +346,14 @@ def flags(hunts: Path | None) -> list[str]:
 
 def show(hunts: Path | None) -> dict:
     allow, custom = current()
+    lab, lab_custom = current_lab()
     entries = [check(e) for e in allow]
     home = str(Path.home())
     hl = str(hunts).replace(home, "~", 1) if hunts else ""
     locked = list(LOCK_ROOT) + ([f"{hl}/{p}" for p in LOCK_HUNTS] if hunts else [])
     return {"ok": True, "allow": allow, "custom": custom, "defaults": DEFAULT_ALLOW, "entries": entries,
             "risky": RISKY, "locked": locked, "noread": NOREAD_ROOT, "add_dirs": [str(hunts)] if hunts else [],
+            "lab": lab, "lab_custom": lab_custom, "lab_defaults": DEFAULT_LAB, "lab_entries": [check(e) for e in lab],
             "rules": {"allow": len(allow_rules(allow)), "deny": len(deny_rules(hunts))}, "note": NOTE,
             "config": "80-terminal/config.json", "root": str(ROOT), "home": str(Path.home())}
 
@@ -316,12 +361,13 @@ def show(hunts: Path | None) -> dict:
 def save(payload: dict, hunts: Path | None) -> dict:
     """Save the list (or go back to the defaults). Returns `show()`, or {ok: False, code, error}."""
     c = read_config()
-    if payload.get("reset"):
-        c.pop(KEY, None)
+    key = LAB_KEY if ("lab" in payload or payload.get("lab_reset")) else KEY
+    if payload.get("reset") or payload.get("lab_reset"):
+        c.pop(key, None)
     else:
-        lst = payload.get("allow")
+        lst = payload.get("lab" if key == LAB_KEY else "allow")
         if not isinstance(lst, list) or not all(isinstance(x, str) for x in lst):
-            return _err("send {\"allow\": [\"name\", ...]} or {\"reset\": true}")
+            return _err("send {\"allow\": [\"name\", ...]}, {\"reset\": true}, {\"lab\": [...]} or {\"lab_reset\": true}")
         clean: list[str] = []
         bad: list[str] = []
         for x in lst:
@@ -336,7 +382,7 @@ def save(payload: dict, hunts: Path | None) -> dict:
             return _err("can't save: " + "; ".join(bad[:6]))
         if len(clean) > 200:
             return _err("at most 200 entries")
-        c[KEY] = clean
+        c[key] = clean
     try:
         if CONFIG.is_file():
             HISTORY.mkdir(exist_ok=True)
@@ -455,20 +501,20 @@ def _name_of(tok: str) -> str:
     return base if NAME.match(base) and t in _locations(base) else ""
 
 
-def live_names() -> set[str]:
-    allow, _ = current()
+def live_names(target: str | None = None) -> set[str]:
     out: set[str] = set()
-    for e in allow:
+    for e in allowed_for(target):
         c = check(e)
         if c["ok"] and c["found"]:
             out.update(c["paths"] if c["kind"] == "pipelines" else [c["entry"]])
     return out
 
 
-def auto_ok(cmd: str) -> bool:
-    """A plain line whose every program is on the list right now (the list may have grown since the run started)."""
+def auto_ok(cmd: str, target: str | None = None) -> bool:
+    """A plain line whose every program is on the list right now (the list may have grown since the run started).
+    target: the run's session (HUNT_TARGET), so a freeroam run also counts the lab list."""
     names, plain = command_names(cmd)
-    return plain and bool(names) and set(names) <= live_names()
+    return plain and bool(names) and set(names) <= live_names(target)
 
 
 # ---------------------------------------------------------------- asks: permbridge.py writes, HUNT answers
@@ -484,10 +530,12 @@ def ask_new(tool: str, inp: dict, env: dict) -> str:
     ASKS.mkdir(parents=True, exist_ok=True)
     rid = secrets.token_hex(8)
     names, plain = command_names(inp.get("command", "")) if tool == "Bash" else ([], False)
+    target = env.get("HUNT_TARGET", "")
+    have = live_names(target)
     rec = {"id": rid, "pid": os.getpid(), "ppid": os.getppid(), "job": env.get("HUNT_JOB", ""),
-           "target": env.get("HUNT_TARGET", ""), "agent": env.get("REQ_AGENT", ""), "tool": tool, "what": _what(tool, inp),
-           "names": names, "plain": plain, "risky": {n: RISKY[n] for n in names if n in RISKY},
-           "missing": [n for n in names if n not in live_names()], "asked": time.time(), "wait": perm_wait()}
+           "target": target, "freeroam": is_freeroam(target), "agent": env.get("REQ_AGENT", ""), "tool": tool,
+           "what": _what(tool, inp), "names": names, "plain": plain, "risky": {n: RISKY[n] for n in names if n in RISKY},
+           "missing": [n for n in names if n not in have], "asked": time.time(), "wait": perm_wait()}
     tmp = ASKS / f".{rid}.part"
     tmp.write_text(json.dumps(rec))
     os.chmod(tmp, 0o600)
@@ -554,8 +602,13 @@ def answer(payload: dict, hunts: Path | None) -> dict:
     if decision == "always":
         if not (rec["tool"] == "Bash" and rec["plain"] and rec["names"]):
             return _err("only Allow once fits this one: it runs code HUNT can't read ahead ($(...), $VAR, a loop variable...)")
-        allow, _ = current()
-        r = save({"allow": allow + [n for n in rec["names"] if n not in allow]}, hunts)
+        if is_freeroam(rec.get("target")):
+            # a lab's "always" stays in the lab list: it must never unlock a tool on a bug-bounty program
+            lab, _ = current_lab()
+            r = save({"lab": lab + [n for n in rec["names"] if n not in lab]}, hunts)
+        else:
+            allow, _ = current()
+            r = save({"allow": allow + [n for n in rec["names"] if n not in allow]}, hunts)
         if not r.get("ok"):
             return r
     tmp = ASKS / f".{rid}.answer.part"
@@ -563,7 +616,8 @@ def answer(payload: dict, hunts: Path | None) -> dict:
     os.replace(tmp, ASKS / f"{rid}.answer.json")
     what = mask(rec["what"])
     short = what if len(what) <= 90 else what[:89] + "…"
-    verb = {"once": "allowed once", "always": "allowed (always)", "deny": "refused"}[decision]
+    verb = {"once": "allowed once", "always": "allowed (always, freeroam lab list)" if rec.get("freeroam") and decision == "always"
+            else "allowed (always)", "deny": "refused"}[decision]
     return {"ok": True, "id": rid, "target": rec.get("target", ""), "job": rec.get("job", ""), "ppid": rec.get("ppid"),
             "event": f"{verb}: {rec.get('agent') or 'agent'} {rec['tool']} `{short}`" + (f" ({msg})" if msg else "")}
 
@@ -574,7 +628,9 @@ def main(argv: list[str]) -> int:
     if cmd == "show":
         return _out(show(hunts))
     if cmd == "argv":
-        return _out({"ok": True, "args": flags(hunts)})
+        i = argv.index("--target") if "--target" in argv else -1
+        target = argv[i + 1] if 0 <= i < len(argv) - 1 else None
+        return _out({"ok": True, "args": flags(hunts, target)})
     if cmd == "set":
         try:
             payload = json.loads(sys.stdin.read() or "{}")

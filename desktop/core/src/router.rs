@@ -266,6 +266,16 @@ pub async fn api(method: &str, path: &str, b: Value) -> R<Value> {
                 Ok(json!({"program": render(&w), "errors": errors(&w)}))
             }
             ("POST", ["api", "sessions"]) => sessions::create(&body::<Wizard>(&b)?),
+            ("POST", ["api", "sessions", "freeroam"]) => {
+                let fb = body::<Value>(&b)?;
+                let name = fb.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                let targets: Vec<String> = fb
+                    .get("targets")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default();
+                sessions::create_freeroam(&name, &targets)
+            }
             ("POST", ["api", "sessions", t, "adopt"]) => sessions::adopt(t),
             ("POST", ["api", "sessions", t, "open"]) => sessions::open_sitting(t),
             ("POST", ["api", "sessions", t, "close"]) => sessions::close_sitting(t),

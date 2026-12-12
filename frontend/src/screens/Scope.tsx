@@ -150,6 +150,7 @@ export default function Scope() {
 
   const c = v.data;
   const checks = prog.data?.checks || [];
+  const freeroam = checks.some((x: any) => x.id === "freeroam");
   const live = checks.filter((x) => !x.ignored);
   const fixes = live.filter((x) => x.level !== "info");
   const info = live.filter((x) => x.level === "info");
@@ -185,6 +186,12 @@ export default function Scope() {
     <FormState.Provider value={state}>
     <div className="col scop" style={{ height: "100%" }}>
       <Err e={s.error || prog.error} />
+      {freeroam && <div className="note free-note">
+        <b>Freeroam session (AGENTS.md §13).</b> Every host is in scope and payload tools need no approval — for your own
+        labs and CTFs, not bug-bounty programs. <b>Still on:</b> STOP, <code>req</code> logging, and the out-of-scope
+        fence. Add lab targets or fence a host off in the <b>in-scope.txt</b> / <b>out-of-scope.txt</b> tabs below; the
+        catch-alls (<code>*</code>, <code>0.0.0.0/0</code>, <code>::/0</code>) keep everything else in scope.
+      </div>}
       {c && <div className="row">
         <span className="tag link" onClick={() => jump({ field: "status" })} title="Change the status">status <b className={c.status === "active" ? "green" : "red"}>{c.status}</b></span>
         <span className="tag link" onClick={() => jump({ field: "max_tier" })} title="Change the max autonomous tier">tier <b>{c.max_tier}</b></span>

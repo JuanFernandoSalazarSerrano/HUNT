@@ -55,7 +55,8 @@ def decide(args: dict) -> dict:
     inp = args.get("input") if isinstance(args.get("input"), dict) else {}
     if STOP.exists():
         return deny("00-hitl/STOP exists: active work is halted. Stop here and report.")
-    if tool == "Bash" and agentperms.auto_ok(str(inp.get("command") or "")):
+    # the run's session: a freeroam run (AGENTS.md section 13) also counts the lab list
+    if tool == "Bash" and agentperms.auto_ok(str(inp.get("command") or ""), os.environ.get("HUNT_TARGET")):
         return allow(inp)
     rid = agentperms.ask_new(tool, inp, dict(os.environ))
     q, a = agentperms.ASKS / f"{rid}.json", agentperms.ASKS / f"{rid}.answer.json"

@@ -201,6 +201,65 @@ _Copied {today}:_
     )
 }
 
+/// program.md for a freeroam session (AGENTS.md §13): the human's lab or CTF, made with HUNT's FREE key.
+/// Status active, max tier T2, every standing approval on, evasion yes, no rate cap. One marker line
+/// (`| Mode | **freeroam** |`) is what req, program-env, abc.py and programmd.py key off.
+pub fn render_freeroam(name: &str) -> String {
+    let today = crate::util::today("%Y-%m-%d");
+    format!(
+        "# {name}
+
+> **Freeroam session (AGENTS.md §13).** Your lab or CTF: no scope check, no approvals, no rate limit.
+> Human-owned: agents read it and never edit it. Made with the HUNT terminal's FREE key.
+
+| Field | Value |
+|---|---|
+| Mode | **freeroam** |
+| Platform | freeroam |
+| Status | **active** |
+| Started | {today} |
+
+## Rules of engagement
+Freeroam: a lab, CTF or quick test you set up. Every host is in scope, T2 needs no approval, and there is no HITL
+queue. STOP still halts everything, `req` still logs every request and detects blocks, and real people's data, money
+and third parties stay off-limits (AGENTS.md §13).
+
+## Testing requirements
+- **Rate limit:** 1000 req/s (freeroam: no limit)
+- **WAF / anti-bot evasion allowed:** yes
+
+## Agent autonomy for this program
+- **Max autonomous tier:** T2
+- **Standing approvals** (all pre-approved in freeroam):
+  - [x] content fuzzing (ffuf / feroxbuster)
+  - [x] parameter brute force (arjun / x8)
+  - [x] full nuclei run (excluding `-tags dos,intrusive,fuzz`)
+  - [x] full port range scan
+  - [x] testing with test accounts (IDOR / authz)
+
+## Change log
+- {today}: freeroam session created with the HUNT terminal
+"
+    )
+}
+
+/// in-scope.txt for a freeroam session: the hosts the human typed, then the catch-alls that put every host
+/// in scope. scope-check.py matches `*` (any name) and `0.0.0.0/0` + `::/0` (any IP); out-of-scope.txt still wins.
+pub fn freeroam_scope_in(name: &str, targets: &[String]) -> String {
+    let head = format!(
+        "# In-scope for freeroam session {name} (AGENTS.md §13). HUMAN-owned.\n\
+         # Your lab/CTF targets are first; the catch-alls below put EVERY host in scope.\n\
+         # Add or remove targets in SCOP. To fence a host off, add it to out-of-scope.txt (it still wins).\n"
+    );
+    let mut body: Vec<String> = targets.iter().map(|e| e.trim().to_string()).filter(|e| !e.is_empty()).collect();
+    for c in ["*", "0.0.0.0/0", "::/0"] {
+        if !body.iter().any(|e| e == c) {
+            body.push(c.to_string());
+        }
+    }
+    format!("{head}\n{}\n", body.join("\n"))
+}
+
 pub fn scope_file(kind: &str, name: &str, entries: &[String]) -> String {
     let head = if kind == "in" {
         format!(

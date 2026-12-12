@@ -119,6 +119,59 @@ _Copied {today}:_
 """
 
 
+def render_freeroam(name: str) -> str:
+    """program.md for a freeroam session (AGENTS.md §13): the human's lab or CTF, made with HUNT's FREE key.
+    Status active, max tier T2, every standing approval on, evasion yes, no rate cap. The marker line
+    `| Mode | **freeroam** |` is what req, program-env, abc.py and programmd.py key off."""
+    today = date.today().isoformat()
+    return f"""# {name}
+
+> **Freeroam session (AGENTS.md §13).** Your lab or CTF: no scope check, no approvals, no rate limit.
+> Human-owned: agents read it and never edit it. Made with the HUNT terminal's FREE key.
+
+| Field | Value |
+|---|---|
+| Mode | **freeroam** |
+| Platform | freeroam |
+| Status | **active** |
+| Started | {today} |
+
+## Rules of engagement
+Freeroam: a lab, CTF or quick test you set up. Every host is in scope, T2 needs no approval, and there is no HITL
+queue. STOP still halts everything, `req` still logs every request and detects blocks, and real people's data, money
+and third parties stay off-limits (AGENTS.md §13).
+
+## Testing requirements
+- **Rate limit:** 1000 req/s (freeroam: no limit)
+- **WAF / anti-bot evasion allowed:** yes
+
+## Agent autonomy for this program
+- **Max autonomous tier:** T2
+- **Standing approvals** (all pre-approved in freeroam):
+  - [x] content fuzzing (ffuf / feroxbuster)
+  - [x] parameter brute force (arjun / x8)
+  - [x] full nuclei run (excluding `-tags dos,intrusive,fuzz`)
+  - [x] full port range scan
+  - [x] testing with test accounts (IDOR / authz)
+
+## Change log
+- {today}: freeroam session created with the HUNT terminal
+"""
+
+
+def freeroam_scope_in(name: str, targets: list[str]) -> str:
+    """in-scope.txt for a freeroam session: the hosts the human typed, then the catch-alls that put every host
+    in scope. scope-check matches `*` (any name) and 0.0.0.0/0 + ::/0 (any IP); out-of-scope.txt still wins."""
+    head = (f"# In-scope for freeroam session {name} (AGENTS.md §13). HUMAN-owned.\n"
+            "# Your lab/CTF targets are first; the catch-alls below put EVERY host in scope.\n"
+            "# Add or remove targets in SCOP. To fence a host off, add it to out-of-scope.txt (it still wins).\n")
+    body = [e.strip() for e in targets if e.strip()]
+    for c in ("*", "0.0.0.0/0", "::/0"):
+        if c not in body:
+            body.append(c)
+    return head + "\n" + "\n".join(body) + "\n"
+
+
 def scope_file(kind: str, name: str, entries: list[str]) -> str:
     head = {
         "in": f"# In-scope assets for {name}. HUMAN-owned. Copied from the program page.\n"

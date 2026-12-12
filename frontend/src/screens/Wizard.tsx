@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, enc } from "../api";
 import { MdView } from "../md";
-import { fixFor, useHunt } from "../ui";
+import { fixFor, FreeroamModal, useHunt } from "../ui";
 
 const STEPS = ["Program", "Details", "Rules", "Scope", "Testing rules", "Autonomy", "Test accounts", "Notes", "Review & create"];
 const EMPTY = {
@@ -34,6 +34,7 @@ export default function Wizard() {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<any[]>([]);
   const [picked, setPicked] = useState<any>(null);
+  const [freeOpen, setFreeOpen] = useState(false);
   const [sel, setSel] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState<any>(null);
   const [result, setResult] = useState<any>(null);
@@ -107,6 +108,7 @@ scope rules: ${c.in_rules} in · ${c.out_rules} out`}</pre>
       <span className="sp" />
       <button className="btn" onClick={async () => { if (await ask({ title: "Discard this wizard draft?", body: <p>Every answer on every step is cleared. Nothing has been saved to disk yet.</p>, ok: "Clear answers", danger: true })) { setF(EMPTY); setPicked(null); setStep(0); } }}>Clear answers</button>
       <button className="btn ghost" onClick={() => go("HOME")}>Close</button>
+      {freeOpen && <FreeroamModal onClose={() => setFreeOpen(false)} onCreated={(name) => { setFreeOpen(false); setCur(name); flash(`Freeroam session ${name} started. Go.`); go("HOME"); }} />}
     </div>
   );
 
@@ -118,6 +120,13 @@ scope rules: ${c.in_rules} in · ${c.out_rules} out`}</pre>
       </div>
       <div className="body col">
         {step === 0 && <>
+          <div className="free-box">
+            <div>
+              <b>No program? Freeroam.</b>
+              <p className="muted" style={{ margin: "2px 0 0" }}>A lab or CTF: name it, go. Every host in scope, no approvals, no rate limit (AGENTS.md §13). Not for bug-bounty programs.</p>
+            </div>
+            <button type="button" className="btn pri" onClick={() => setFreeOpen(true)}>Freeroam</button>
+          </div>
           <h3 className="ask">Which program?</h3>
           <label className="f">Search the Chaos program list (~/Desktop/chaos-bugbounty-list.json)
             <input className="in" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. shopify" />

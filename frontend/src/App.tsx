@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { DESKTOP, ago, api, sse } from "./api";
-import { AREAS_OF, AskModal, Ctx, IntelModal, PaneBoundary, SCREENS, SESSION_AREAS, TAPE_AREAS, useAsks, useGlobal, type Ask, type HuntCtx, type ScopFix } from "./ui";
+import { AREAS_OF, AskModal, Ctx, FreeroamModal, IntelModal, PaneBoundary, SCREENS, SESSION_AREAS, TAPE_AREAS, useAsks, useGlobal, type Ask, type HuntCtx, type ScopFix } from "./ui";
 import { usePipes } from "./pipes";
 import Home from "./screens/Home";
 import Wizard from "./screens/Wizard";
@@ -197,7 +197,7 @@ export default function App() {
     }
     c.push(["ASK ", "ask a question about HUNT or anything (Claude, from the manual: uses tokens)"],
       ["TEACH ", "ask this session's teacher about the agents' work (AGNT: uses tokens)"],
-      ["INTEL ", "look up a CVE, product, package or technology version in SecurityContext (free)"], ["STOP", stopOn ? "release the kill switch" : "kill switch: halt all active work"],
+      ["INTEL ", "look up a CVE, product, package or technology version in SecurityContext (free)"], ["STOP", stopOn ? "release the kill switch" : "kill switch: halt all active work"], ["FREE", "new freeroam session: a lab or CTF, no setup"],
       ["LAYOUT 1", "one pane"], ["LAYOUT 2", "two panes"], ["LAYOUT 4", "four panes"], ["CLOSE", "end this sitting and write the journal entry"], ["HELP", "list the commands"]);
     return c;
   }, [names, stopOn, pipeList]);
@@ -214,9 +214,10 @@ export default function App() {
     const up = toks.map((t) => t.toUpperCase());
     try {
       if (up[0] === "HELP" || up[0] === "?") {
-        flash("<session> <screen>, <screen>, RUN <pipeline>, ASK <question>, TEACH <question> (this session's teacher, in AGNT), INTEL <cve|product|package|tech version>, STOP, LAYOUT 1|2|4, 1 to 4 to focus a pane, CLOSE, Ctrl+F to find on screen"); return;
+        flash("<session> <screen>, <screen>, RUN <pipeline>, ASK <question>, TEACH <question> (this session's teacher, in AGNT), INTEL <cve|product|package|tech version>, FREE (new freeroam session), STOP, LAYOUT 1|2|4, 1 to 4 to focus a pane, CLOSE, Ctrl+F to find on screen"); return;
       }
       if (up[0] === "STOP") { await toggleStop(); return; }
+      if (up[0] === "FREE") { setFreeOpen(true); return; }
       if (up[0] === "ASK" && toks.length > 1) {
         const question = raw.trim().replace(/<GO>/gi, "").replace(/^ask\s+/i, "");
         go("ASK");
@@ -273,6 +274,7 @@ export default function App() {
   }, [go]);
 
   const [intelQ, setIntelQ] = useState<string | null>(null);
+  const [freeOpen, setFreeOpen] = useState(false);
   const fix = useCallback((f: ScopFix) => { setScopFix({ ...f, n: Date.now() }); go("SCOP"); }, [go]);
   const clearFix = useCallback(() => setScopFix(null), []);
   const ctx: HuntCtx = { cur, setCur, go, flash, ask, reqUrl, setReqUrl, agentPreset, setAgentPreset, intel: setIntelQ, fix, scopFix, clearFix };
@@ -313,6 +315,9 @@ export default function App() {
           </span>
           {g.isError && <span className="stat"><span className="v alert">Backend unreachable: is run.sh still running?</span></span>}
           <Clock />
+          <button className="freekey" onClick={() => setFreeOpen(true)} title="Freeroam: a one-click lab/CTF session — every host in scope, no approvals (AGENTS.md §13)">
+            FREE
+          </button>
           <button className={"stopkey" + (stopOn ? " on" : "")} onClick={toggleStop} title="Kill switch: creates 00-hitl/STOP and kills running jobs">
             {stopOn ? "STOP is on: release" : "STOP"}
           </button>
@@ -381,6 +386,7 @@ export default function App() {
       </div>
       {asking && <AskModal a={asking.a} done={(v) => { asking.res(v); setAsking(null); }} />}
       {intelQ && <IntelModal key={intelQ} q={intelQ} onClose={() => setIntelQ(null)} onAsk={setIntelQ} />}
+      {freeOpen && <FreeroamModal onClose={() => setFreeOpen(false)} onCreated={(name) => { setFreeOpen(false); qc.invalidateQueries({ queryKey: ["sessions"] }); flash(`Freeroam session ${name} started. Go.`); go("HOME", { session: name }); }} />}
       <FindBar />
     </Ctx.Provider>
   );

@@ -477,6 +477,20 @@ def checks(tdir: Path, text: str, r: dict) -> list:
     def add(level, field, msg, cid):
         out.append({"id": cid, "level": level, "field": field, "text": msg})
 
+    if re.search(r"^\|\s*Mode\s*\|\s*\**\s*freeroam\b", text or "", re.M | re.I):
+        # freeroam (AGENTS.md section 13): every host in scope, no approvals, no rate limit — no program paperwork to nag about
+        add("info", "status", "Freeroam session: every host in scope, no approvals, no rate limit. STOP, request logging "
+            "and the out-of-scope fence still apply (AGENTS.md \u00a713).", "freeroam")
+        typed, _ = scope_lines(tdir / "scope" / "in-scope.txt")
+        if not [x for x in typed if x not in ("*", "0.0.0.0/0", "::/0")]:
+            # the catch-alls let anything through, but the pipelines start from what you name: they'd scan nothing
+            add("yellow", "in", "No lab targets yet: the pipelines (ports, recon-active…) start from the hosts you list, so "
+                "they have nothing to scan. Add your box's IPs, hosts, host:port or URLs above the catch-alls.", "lab-empty")
+        _, obad = scope_lines(tdir / "scope" / "out-of-scope.txt")
+        if obad:                                       # a broken fence line is still worth flagging
+            add("red", "out", f"{len(obad)} line(s) in out-of-scope.txt aren't a host, *.wildcard, IP or CIDR: {', '.join(obad[:5])}", "out-bad")
+        return out
+
     typed, bad = scope_lines(tdir / "scope" / "in-scope.txt")
     if not typed:
         add("red", "in", "scope/in-scope.txt lists no host. scope-check refuses everything until it does, so no pipeline or agent can run.", "scope-empty")

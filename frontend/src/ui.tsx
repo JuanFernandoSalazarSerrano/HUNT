@@ -185,6 +185,61 @@ export function AskModal({ a, done }: { a: Ask; done: (v: Record<string, string>
   );
 }
 
+export function freeroamDefaultName(): string {
+  const d = new Date();
+  const z = (n: number) => String(n).padStart(2, "0");
+  return `free-${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;
+}
+
+export function slugify(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+/, "").slice(0, 63);
+}
+
+/** Freeroam (AGENTS.md §13): one click — name + optional lab/CTF targets — and go. No scope config, no
+ *  approvals, no rate cap. Shared by the FREE key (App) and the NEW wizard's first step. */
+export function FreeroamModal({ onClose, onCreated }: { onClose: () => void; onCreated: (name: string) => void }) {
+  const [name, setName] = useState(freeroamDefaultName);
+  const [targets, setTargets] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const start = async () => {
+    const nm = slugify(name);
+    if (!nm) { setErr("give the session a name"); return; }
+    setBusy(true); setErr("");
+    try {
+      const list = targets.split(/[\n,]+/).map((t) => t.trim()).filter(Boolean);
+      await api("/api/sessions/freeroam", { body: { name: nm, targets: list } });
+      onCreated(nm);
+    } catch (e: any) { setErr(e.message || String(e)); setBusy(false); }
+  };
+  return (
+    <Modal title="Freeroam — a lab or CTF" onClose={onClose}
+      footer={<>
+        <button className="btn ghost" onClick={onClose}>Cancel</button>
+        <button className="btn pri" disabled={busy || !slugify(name)} onClick={start}>{busy ? "Starting…" : "Start"}</button>
+      </>}>
+      <p className="prose" style={{ marginTop: 0 }}>
+        No program to set up: every host is in scope, payload tools need no approval, and there is no HITL queue.
+        STOP, request logging and the out-of-scope fence still apply, and real users' data, money and third parties
+        stay off-limits (AGENTS.md §13). For your own labs and CTFs — not bug-bounty programs.
+      </p>
+      <div className="col">
+        <label className="f">Session name
+          <input className="in" autoFocus value={name} spellCheck={false}
+            onChange={(e) => setName(slugify(e.target.value))}
+            onKeyDown={(e) => { if (e.key === "Enter" && slugify(name)) start(); }} />
+        </label>
+        <label className="f">Targets <span className="muted">(one IP, host, host:port or URL per line: the pipelines start from these, ports and paths kept;
+          lab names must resolve on this machine, e.g. in /etc/hosts)</span>
+          <textarea className="in" rows={4} spellCheck={false} value={targets} placeholder={"10.10.10.5\nbox.htb:8080\nhttp://10.10.10.7:5000/app"}
+            onChange={(e) => setTargets(e.target.value)} />
+        </label>
+      </div>
+      {err && <div className="note red" style={{ marginTop: 8 }}>{err}</div>}
+    </Modal>
+  );
+}
+
 /** INTEL <what>: one SecurityContext lookup (30-automation/pipelines/vulnintel.py), shown as its Markdown text.
  *  Opened from the command line and from SURF's tech chips. Only the query leaves this machine, never a host. */
 export function IntelModal({ q, onClose, onAsk }: { q: string; onClose: () => void; onAsk: (q: string) => void }) {

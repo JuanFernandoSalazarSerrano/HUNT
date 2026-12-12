@@ -14,14 +14,16 @@ also opens offline in any browser). This README is the short version.
 
 1. **Status bar:** the open session, requests waiting on you, anti-bot blocks, active HELM approvals, proxies up,
    running jobs and the clock. Click HELM or Proxies to open their screen.
-2. **STOP:** the kill switch. Creates `00-hitl/STOP` and kills every running job.
-3. **Event tape:** what just happened (new hosts, blocks, waiting requests, new candidates, finished runs). Click an
+2. **FREE:** one-click freeroam session for a lab or CTF. Name it, optionally list targets, go — every host in scope,
+   no approvals, no rate cap (AGENTS.md §13). Also on the NEW wizard's first step. Not for bug-bounty programs.
+3. **STOP:** the kill switch. Creates `00-hitl/STOP` and kills every running job.
+4. **Event tape:** what just happened (new hosts, blocks, waiting requests, new candidates, finished runs). Click an
    item to open the screen that explains it; hover to pause.
-4. **Function keys:** one per screen. The left group works without a session, the right group needs one.
-5. **Layout:** one, two or four panes, remembered for each session.
-6. **Pane header:** choose which screen this pane shows. The focused pane is blue; keys and commands act on it.
-7. **Pane body:** the screen itself.
-8. **Command line:** type a command (`SURF`, `RUN map`…) and press Enter. Answers and errors appear at its right end.
+5. **Function keys:** one per screen. The left group works without a session, the right group needs one.
+6. **Layout:** one, two or four panes, remembered for each session.
+7. **Pane header:** choose which screen this pane shows. The focused pane is blue; keys and commands act on it.
+8. **Pane body:** the screen itself.
+9. **Command line:** type a command (`SURF`, `RUN map`…) and press Enter. Answers and errors appear at its right end.
 
 ```bash
 hunt                   # = 80-terminal/run.sh: opens the HUNT window (rebuilds screens/binary if the code changed).
@@ -69,7 +71,7 @@ If the window can't be built, `hunt` says why and starts the browser version.
 | | ASK | questions about HUNT, or anything. Free: the manual sections matching your words appear as you type (no AI, nothing leaves the machine). **Ask Claude** sends the question and the manual (`docs/manual/index.html`) to `claude -p` with no tools, no MCP and no slash commands, in `~/.cache/hunt-ask` (outside the workspace: no files, no HELM, no secrets). The answer streams in with `§` links that open the section. Follow-ups carry the last turns; **New conversation** keeps the old one in `.run/ask/history/`. ~$0.25 for the first question, then ~1 cent while cached (Opus, low effort). `config.json`: `ask_model`, `ask_effort`, `ask_history_turns` |
 | | LOGS · JRNL · NEW | agent-actions / blocks / pipeline logs · journal & sitting · wizard |
 
-Command line (`/` to focus): `ACME SURF` · `HITL` · `RUN map` · `RUN recon-active --permute` · `STOP` ·
+Command line (`/` to focus): `ACME SURF` · `HITL` · `RUN map` · `RUN recon-active --permute` · `FREE` (new freeroam session) · `STOP` ·
 `INTEL nginx 1.18.0` (known vulnerabilities, free, from SecurityContext) · `ASK how do I …?` (opens ASK and asks Claude) ·
 `LAYOUT 1|2|4` · `1`–`4` (focus pane) · `CLOSE` · `HELP`. Each pane can show any screen (click its code).
 
@@ -130,6 +132,8 @@ role file, CLAUDE.md and AGENTS.md load, plus the flags `../agentperms.py` build
   (subfinder, dnsx, httpx, tlsx, katana, cariddi, nuclei, aquatone, arjun, linkfinder, secretfinder, gotator). Each name
   becomes one rule per way it's typed (`req`, `command req`, `10-tools/bin/req`, the full path, `python3 <script>`…).
   Wrappers that run anything (`command`, `exec`, `eval`, `builtin`, `source`) can't be entries. A rule can't see flags.
+  A run on a **freeroam** session (AGENTS.md §13) also gets the lab list, `agent_allow_freeroam` (defaults: nmap, sqlmap,
+  dalfox, commix, ffuf, feroxbuster, gobuster, x8, wpscan, nikto, whatweb, wapiti), via `agentperms.py argv --target <t>`.
 - `--disallowedTools …`, fixed: human-only files stay locked even under `acceptEdits` (`00-hitl/approved|rejected`, every
   HELM.md, program.md, scope/, findings/validated|rejected, reports/submitted, the guardrail scripts, pipelines.conf,
   `.claude/`, CLAUDE.md, AGENTS.md, MAP.md, this `config.json`, `.secrets/`), and the API keys and req's cookie jars can't
@@ -140,7 +144,7 @@ role file, CLAUDE.md and AGENTS.md load, plus the flags `../agentperms.py` build
   every permission the rules don't settle. A plain line whose programs are all on the live list passes; anything else is
   written to `.run/asks/<id>.json` (locked for agents: read and write) and waits for the human's answer from AGNT
   (`GET /api/agents/asks`, `POST /api/agents/asks/<id>` with `{decision: once|always|deny, message}`; "always" adds the
-  programs to `agent_allow`; every answer is a session event). `perm_wait` (seconds, default 900) caps the wait; STOP
+  programs to `agent_allow`, or to `agent_allow_freeroam` when the run is on a freeroam session; every answer is a session event). `perm_wait` (seconds, default 900) caps the wait; STOP
   refuses. Jobs get `HUNT_JOB`/`HUNT_TARGET` so the question names its agent. Loops, `$(…)`, `$VAR`, heredocs, `cd` and
   `VAR=value` prefixes always ask: Claude Code can't check them ahead.
 

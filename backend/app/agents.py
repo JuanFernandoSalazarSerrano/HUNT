@@ -179,7 +179,7 @@ def resume(target: str, rid: str, confirm: bool, dry_run: bool) -> dict:
     else:
         why = f"it stopped before the end (rc={rec.get('rc', '?')})"
     prompt = continue_prompt(target, why)
-    argv = argv_for(agent, prompt) + ["--resume", sid]
+    argv = argv_for(target, agent, prompt) + ["--resume", sid]
     cost = abc_mod().COST.get(agent, "?")
     if dry_run or not confirm:
         perms = permissions()
@@ -249,7 +249,15 @@ def prompt_for(target: str, agent: str, cls: str = "", file: str = "", asset: st
     """The fixed prompt, plus the HELM sentence every run gets (the steering is in the files, never in the prompt).
     cls: a class folder, "auto" (the hunter picks the most logical class) or "custom" (text = the human's own words)."""
     base = _base_prompt(target, agent, cls, file, asset, text)
-    return f"{base}. HELM first: read 00-hitl/HELM.md and 50-targets/{target}/HELM.md (missing or empty = skip)"
+    helm = f"{base}. HELM first: read 00-hitl/HELM.md and 50-targets/{target}/HELM.md (missing or empty = skip)"
+    return f"{helm}. {FREEROAM_NOTE}" if agentperms_mod().is_freeroam(target) else helm
+
+
+# What every agent run on a freeroam session is told (AGENTS.md section 13). The same sentence as agents.rs.
+FREEROAM_NOTE = ("FREEROAM session (AGENTS.md section 13): the human's lab or CTF. Every host is in scope and T2 "
+                 "needs no approval: run payload tools and `req --tier T2` directly, with no HITL request. Still pipe hosts through "
+                 "scope-check.py (it passes everything except what out-of-scope.txt fences off), keep STOP, req and the action log, and "
+                 "stay on the lab: no real users' data, money or third parties")
 
 
 def _base_prompt(target: str, agent: str, cls: str = "", file: str = "", asset: str = "", text: str = "") -> str:
@@ -283,7 +291,7 @@ def _base_prompt(target: str, agent: str, cls: str = "", file: str = "", asset: 
     raise HTTPException(400, "unknown agent")
 
 
-def argv_for(agent: str, prompt: str) -> list[str]:
+def argv_for(target: str, agent: str, prompt: str) -> list[str]:
     c = config()
     argv = [c["claude_bin"], "-p", prompt, "--output-format", "stream-json", "--verbose", "--max-turns", str(int(c["max_turns"]))]
     if c.get("model"):
@@ -291,7 +299,7 @@ def argv_for(agent: str, prompt: str) -> list[str]:
     if c.get("agent_direct", True) and agent in AGENTS:
         argv += ["--agent", agent]
     # --add-dir, the headless note, --allowedTools …, --disallowedTools … (variadic: keep another flag after them)
-    argv += agentperms_mod().flags(_hunts())
+    argv += agentperms_mod().flags(_hunts(), target)   # a freeroam session's run also gets the lab tool list
     return argv + [str(a) for a in c.get("agent_extra_args", [])]
 
 
@@ -303,7 +311,7 @@ def _max_hunters() -> int:
 
 def launch(target: str, agent: str, cls: str, file: str, asset: str, confirm: bool, dry_run: bool, text: str = "") -> dict:
     prompt = prompt_for(target, agent, cls, file, asset, text)
-    argv = argv_for(agent, prompt)
+    argv = argv_for(target, agent, prompt)
     cost = abc_mod().COST.get(agent, "?")
     if dry_run or not confirm:
         perms = permissions()

@@ -199,7 +199,7 @@ pub fn resume(target: &str, id: &str, confirm: bool, dry_run: bool) -> R<Value> 
         (None, rc) => format!("it stopped before the end (rc={})", rc.map(|r| r.to_string()).unwrap_or_else(|| "?".into())),
     };
     let prompt = continue_prompt(target, &why);
-    let mut argv = argv_for(&agent, &prompt)?;
+    let mut argv = argv_for(target, &agent, &prompt)?;
     argv.push("--resume".into());
     argv.push(sid.clone());
     let cost = cost_table()?.get(agent.as_str()).cloned().unwrap_or(json!("?"));
@@ -278,7 +278,22 @@ pub fn prompt_for(target: &str, agent: &str, cls: &str, file: &str, asset: &str)
 /// `cls` is a class folder, "auto" (the hunter picks the most logical class) or "custom" (`text` is the human's own words)
 pub fn prompt_with(target: &str, agent: &str, cls: &str, text: &str, file: &str, asset: &str) -> R<String> {
     let base = base_prompt(target, agent, cls, text, file, asset)?;
-    Ok(format!("{base}. HELM first: read 00-hitl/HELM.md and 50-targets/{target}/HELM.md (missing or empty = skip)"))
+    let helm = format!("{base}. HELM first: read 00-hitl/HELM.md and 50-targets/{target}/HELM.md (missing or empty = skip)");
+    Ok(if is_freeroam(target) { format!("{helm}. {FREEROAM_NOTE}") } else { helm })
+}
+
+/// What every agent run on a freeroam session is told (AGENTS.md §13). The same sentence as backend/app/agents.py.
+pub const FREEROAM_NOTE: &str = "FREEROAM session (AGENTS.md section 13): the human's lab or CTF. Every host is in scope and T2 \
+needs no approval: run payload tools and `req --tier T2` directly, with no HITL request. Still pipe hosts through \
+scope-check.py (it passes everything except what out-of-scope.txt fences off), keep STOP, req and the action log, and \
+stay on the lab: no real users' data, money or third parties";
+
+/// A freeroam session: its program.md carries `| Mode | **freeroam** |` (the FREE key writes it).
+pub fn is_freeroam(target: &str) -> bool {
+    tdir(target)
+        .ok()
+        .and_then(|t| fs::read_to_string(t.join("program.md")).ok())
+        .is_some_and(|s| crate::re!(r"(?im)^\|\s*Mode\s*\|\s*\**\s*freeroam\b").is_match(&s))
 }
 
 /// the human's own words for a custom hunt: one line, no control characters, at most 600 characters
@@ -333,7 +348,7 @@ fn base_prompt(target: &str, agent: &str, cls: &str, text: &str, file: &str, ass
     }
 }
 
-pub fn argv_for(agent: &str, prompt: &str) -> R<Vec<String>> {
+pub fn argv_for(target: &str, agent: &str, prompt: &str) -> R<Vec<String>> {
     let c = config();
     let turns = match c.get("max_turns") {
         Some(Value::Number(n)) => n.as_f64().map(|f| f.trunc() as i64).unwrap_or(60),
@@ -351,7 +366,8 @@ pub fn argv_for(agent: &str, prompt: &str) -> R<Vec<String>> {
         argv.push(agent.into());
     }
     // --add-dir, the headless note, --allowedTools …, --disallowedTools … (variadic: keep another flag after them)
-    let perms = term_py("agentperms.py", &["argv", "--hunts", &hunts_arg()], None)?;
+    // a freeroam session's run also gets the lab tool list (agentperms.py, AGENTS.md §13)
+    let perms = term_py("agentperms.py", &["argv", "--hunts", &hunts_arg(), "--target", target], None)?;
     argv.extend(perms.get("args").and_then(Value::as_array).into_iter().flatten().map(py_str));
     if let Some(Value::Array(a)) = c.get("agent_extra_args") {
         argv.extend(a.iter().map(py_str));
@@ -371,7 +387,7 @@ pub struct Launch<'a> {
 
 pub fn launch(target: &str, l: Launch) -> R<Value> {
     let prompt = prompt_with(target, l.agent, l.cls, l.text, l.file, l.asset)?;
-    let argv = argv_for(l.agent, &prompt)?;
+    let argv = argv_for(target, l.agent, &prompt)?;
     let cost = cost_table()?.get(l.agent).cloned().unwrap_or(json!("?"));
     if l.dry_run || !l.confirm {
         let perms = permissions()?;

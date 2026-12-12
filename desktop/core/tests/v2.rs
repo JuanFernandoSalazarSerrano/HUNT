@@ -531,6 +531,76 @@ async fn program() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
+async fn freeroam() {
+    let r = root();
+    println!("FREEROAM");
+    // one click: name + optional targets, no wizard, no approvals
+    let c = ok("POST", "/api/sessions/freeroam", json!({"name": "ctf1", "targets": ["127.0.0.1:1337", "10.10.10.5"]})).await;
+    assert_eq!(c["freeroam"], json!(true), "{c}");
+    let t = r.join("50-targets/ctf1");
+    let prog = std::fs::read_to_string(t.join("program.md")).unwrap();
+    assert!(prog.contains("| Mode | **freeroam** |"), "mode marker:\n{prog}");
+    assert!(prog.contains("Max autonomous tier:** T2") && prog.contains("1000 req/s"), "tier/rate:\n{prog}");
+    // scope: the typed targets come first, then the catch-alls that put every host in scope
+    let scope = std::fs::read_to_string(t.join("scope/in-scope.txt")).unwrap();
+    for line in ["127.0.0.1:1337", "10.10.10.5", "*", "0.0.0.0/0", "::/0"] {
+        assert!(scope.lines().any(|l| l.trim() == line), "scope missing {line}:\n{scope}");
+    }
+    let pos = |x: &str| scope.lines().position(|l| l.trim() == x).unwrap();
+    assert!(pos("10.10.10.5") < pos("*"), "typed targets must precede the catch-alls:\n{scope}");
+    // req reads status active, tier T2, rate 1000, and verify finds nothing to fix
+    let v = &c["check"];
+    assert_eq!(
+        (v["status"].clone(), v["max_tier"].clone(), v["rate"].clone()),
+        (json!("active"), json!("T2"), json!(1000.0)),
+        "{v}"
+    );
+    assert_eq!(v["problems"], json!([]), "freeroam has nothing to fix: {v}");
+    // the secrets env is owner-only, like a normal session
+    use std::os::unix::fs::PermissionsExt;
+    let sec = r.join(".secrets/targets/ctf1.env");
+    assert_eq!(std::fs::metadata(&sec).unwrap().permissions().mode() & 0o777, 0o600);
+    // HOME lists it as freeroam, and SCOP's only note is the freeroam one (no scope/program nags)
+    let s = ok("GET", "/api/sessions", Value::Null).await;
+    let me = s["sessions"].as_array().unwrap().iter().find(|x| x["target"] == "ctf1").cloned().unwrap();
+    assert_eq!(me["freeroam"], json!(true), "{me}");
+    let g = ok("GET", "/api/sessions/ctf1/program", Value::Null).await;
+    let ids: Vec<String> = g["checks"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
+    assert_eq!(ids, vec!["freeroam".to_string()], "only the freeroam note, no nags: {g}");
+    // a clash → 409, a bad name → 400; a no-target freeroam still catches everything
+    refused("POST", "/api/sessions/freeroam", json!({"name": "ctf1"}), 409, "already exists").await;
+    refused("POST", "/api/sessions/freeroam", json!({"name": "BAD NAME"}), 400, "lowercase").await;
+    let _ = ok("POST", "/api/sessions/freeroam", json!({"name": "ctf2"})).await;
+    let scope2 = std::fs::read_to_string(r.join("50-targets/ctf2/scope/in-scope.txt")).unwrap();
+    assert!(scope2.lines().any(|l| l.trim() == "*"), "a no-target freeroam still catches all:\n{scope2}");
+    // SCOP: a freeroam session with no lab target says the pipelines have nothing to scan
+    let g2 = ok("GET", "/api/sessions/ctf2/program", Value::Null).await;
+    assert!(g2["checks"].as_array().unwrap().iter().any(|c| c["id"] == "lab-empty"), "no lab-empty note: {g2}");
+    // AGNT: a freeroam run gets the §13 sentence (one clean sentence, no stray spaces) and the lab tool list
+    let has_rule = |d: &Value, r: &str| d["argv"].as_array().unwrap().iter().any(|a| a == r);
+    let d = ok("POST", "/api/sessions/ctf1/agents", json!({"agent": "recon", "dry_run": true})).await;
+    let prompt = d["prompt"].as_str().unwrap();
+    assert!(prompt.contains("FREEROAM session (AGENTS.md section 13)") && !prompt.contains("  "), "prompt: {prompt}");
+    assert!(has_rule(&d, "Bash(sqlmap *)") && has_rule(&d, "Bash(nmap *)"), "lab tools missing: {}", d["argv"]);
+    // … and a normal session gets neither (ctf2 turned into one: its Mode line removed)
+    let p2 = r.join("50-targets/ctf2/program.md");
+    let txt = std::fs::read_to_string(&p2).unwrap().replace("| Mode | **freeroam** |\n", "");
+    std::fs::write(&p2, txt).unwrap();
+    let d2 = ok("POST", "/api/sessions/ctf2/agents", json!({"agent": "recon", "dry_run": true})).await;
+    assert!(!d2["prompt"].as_str().unwrap().contains("FREEROAM"), "{}", d2["prompt"]);
+    assert!(!has_rule(&d2, "Bash(sqlmap *)"), "a normal session got the lab list: {}", d2["argv"]);
+    // cleanup: remove both sessions (symlink + the real folder under Hunts + the secrets file)
+    for n in ["ctf1", "ctf2"] {
+        let link = r.join("50-targets").join(n);
+        let real = std::fs::read_link(&link).unwrap_or_else(|_| link.clone());
+        std::fs::remove_file(&link).ok();
+        std::fs::remove_dir_all(&real).ok();
+        std::fs::remove_file(r.join(".secrets/targets").join(format!("{n}.env"))).ok();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
 async fn agnt() {
     // AGNT runs headless: the launch carries the allow list, the locks and the Hunts folder; refusals are recorded
     let r = root();

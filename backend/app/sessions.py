@@ -214,6 +214,37 @@ def create(w: pf.Wizard) -> dict:
     return {"name": name, "check": verify(name, w), **location(name)}
 
 
+def create_freeroam(name: str, targets: list[str]) -> dict:
+    """Create a freeroam session (AGENTS.md §13): one click, name + optional targets, no wizard.
+    Same folder and move as create(), but program.md / scope come from the freeroam renderers."""
+    name = name.strip()
+    if not valid_name(name):
+        raise HTTPException(400, "name must be lowercase [a-z0-9._-], max 63 chars")
+    if (TARGETS / name).exists() or (TARGETS / name).is_symlink() or (HUNTS / name).exists():
+        raise HTTPException(409, f"a session named {name} already exists")
+    r = subprocess.run([str(ROOT / "30-automation/scripts/new-target.sh"), name, "freeroam"],
+                       capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    if r.returncode != 0:
+        raise HTTPException(500, f"new-target.sh failed: {r.stderr.strip() or r.stdout.strip()}")
+    _move_to_hunts(name)
+    t = TARGETS / name
+    (t / "program.md").write_text(pf.render_freeroam(name))
+    (t / "scope/in-scope.txt").write_text(pf.freeroam_scope_in(name, targets))
+    (t / "scope/out-of-scope.txt").write_text(pf.scope_file("out", name, []))
+    (SECRETS / "targets").mkdir(parents=True, exist_ok=True, mode=0o700)
+    sec = SECRETS / "targets" / f"{name}.env"
+    fd = os.open(sec, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(pf.secrets_env(name, []))
+    os.chmod(sec, 0o600)
+    save_meta(t, {"created": time.time(), "wizard_version": 1, "freeroam": True, "sittings": [], "events": []})
+    n = len([x for x in targets if x.strip()])
+    _journal_insert(t, f"## {datetime.now():%Y-%m-%d} · terminal\n- Did: freeroam session created "
+                       f"({n} target{'' if n == 1 else 's'} named; every host in scope, no approvals, AGENTS.md §13)\n"
+                       f"- Next: go — e.g. `recon-active.sh {name}`, a hunter, or req/fetcherandcleaner straight at a box\n")
+    return {"name": name, "freeroam": True, "check": verify(name, None), **location(name)}
+
+
 def verify(name: str, w: pf.Wizard | None = None) -> dict:
     """Round-trip: does what req / scope-check read match what the human typed?"""
     t = tdir(name)
